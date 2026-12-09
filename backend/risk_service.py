@@ -1309,4 +1309,162 @@ def get_agent_decision_logs(run_id: str | None = None, limit: int = 50) -> list[
         ]
 
 
+def compute_zone_risk_heatmap(project_id: str = "PROJ-ALPHA-4") -> dict:
+    """
+    Collect safety incidents and PPE violations from SQLite, group them by Zone,
+    and compute per-zone risk indicator and severity color tier.
+    """
+    canonical_zones = [
+        "Zone A - Tower Crane Sector",
+        "Zone B - Perimeter Scaffolding",
+        "Zone C - Ground Trench & Excavation",
+        "Zone D - Concrete Slab Cast Floor 6",
+    ]
+
+    def _normalize_zone(raw_zone: str) -> str:
+        z = (raw_zone or "").lower()
+        if "crane" in z or "zone a" in z or "logistics" in z:
+            return "Zone A - Tower Crane Sector"
+        if "scaffold" in z or "zone b" in z:
+            return "Zone B - Perimeter Scaffolding"
+        if "trench" in z or "excavat" in z or "zone c" in z:
+            return "Zone C - Ground Trench & Excavation"
+        if "concrete" in z or "slab" in z or "zone d" in z:
+            return "Zone D - Concrete Slab Cast Floor 6"
+        return raw_zone or "Zone B - Perimeter Scaffolding"
+
+    events: list[dict] = []
+    with SessionLocal() as session:
+        alerts = session.scalars(
+            select(SafetyAlert).order_by(SafetyAlert.created_at.desc()).limit(100)
+        ).all()
+        for a in alerts:
+            events.append({
+                "incident_id": a.alert_id,
+                "event_type": "Incident" if a.event_type != "MISSING_PPE" else "PPE violation",
+                "project_id": project_id,
+                "zone": _normalize_zone(a.zone_name),
+                "date": a.created_at.strftime("%Y-%m-%d %H:%M"),
+                "severity": (a.severity or "HIGH").title(),
+                "status": a.status,
+                "details": a.violation_details,
+            })
+
+        violations = session.scalars(
+            select(ComplianceViolationRecord)
+            .order_by(ComplianceViolationRecord.created_at.desc())
+            .limit(100)
+        ).all()
+        for v in violations:
+            events.append({
+                "incident_id": v.violation_id,
+                "event_type": "PPE violation",
+                "project_id": project_id,
+                "zone": _normalize_zone(v.zone_name),
+                "date": v.created_at.strftime("%Y-%m-%d %H:%M"),
+                "severity": (v.severity_tier or "HIGH").title(),
+                "status": v.compliance_result,
+                "details": f"Missing {', '.join(json.loads(v.missing_ppe_json or '[]')) or 'PPE'} ({v.worker_id})",
+            })
+
+    # Seed lightweight baseline sample events only if DB has no records at all
+    if not events:
+        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        events = [
+            {"incident_id": "IN001", "event_type": "Incident", "project_id": project_id, "zone": "Zone A - Tower Crane Sector", "date": now_str, "severity": "High", "status": "ACTIVE", "details": "Crane swing radius encroachment"},
+            {"incident_id": "IN002", "event_type": "PPE violation", "project_id": project_id, "zone": "Zone A - Tower Crane Sector", "date": now_str, "severity": "Low", "status": "VIOLATION", "details": "Worker missing vest"},
+            {"incident_id": "IN003", "event_type": "Incident", "project_id": project_id, "zone": "Zone B - Perimeter Scaffolding", "date": now_str, "severity": "Medium", "status": "ACTIVE", "details": "Unclipped harness near edge"},
+        ]
+
+    # Group by Zone (Zone_summary = Site_Analytics_df.groupby("Zone"))
+    grouped: dict[str, dict] = {}
+    for z in canonical_zones:
+        grouped[z] = {
+            "zone": z,
+            "total_events": 0,
+            "incident_count": 0,
+            "ppe_violation_count": 0,
+            "critical_count": 0,
+            "high_count": 0,
+            "medium_count": 0,
+            "low_count": 0,
+            "severity_points": 0,
+        }
+
+    severity_weights = {"Critical": 30, "High": 20, "Medium": 12, "Low": 5}
+    for ev in events:
+        z = ev["zone"]
+        if z not in grouped:
+            grouped[z] = {
+                "zone": z,
+                "total_events": 0,
+                "incident_count": 0,
+                "ppe_violation_count": 0,
+                "critical_count": 0,
+                "high_count": 0,
+                "medium_count": 0,
+                "low_count": 0,
+                "severity_points": 0,
+            }
+        bucket = grouped[z]
+        bucket["total_events"] += 1
+        if ev["event_type"] == "Incident":
+            bucket["incident_count"] += 1
+        else:
+            bucket["ppe_violation_count"] += 1
+
+        sev = ev["severity"]
+        if sev == "Critical":
+            bucket["critical_count"] += 1
+        elif sev == "High":
+            bucket["high_count"] += 1
+        elif sev == "Medium":
+            bucket["medium_count"] += 1
+        else:
+            bucket["low_count"] += 1
+        bucket["severity_points"] += severity_weights.get(sev, 10)
+
+    zone_summary = []
+    for z, b in grouped.items():
+        risk_indicator = min(100, b["severity_points"]) if b["total_events"] > 0 else 10
+        if risk_indicator >= 70 or b["critical_count"] > 0:
+            risk_level = "Critical"
+            color_hex = "#dc2626"
+            color_tier = "critical"
+        elif risk_indicator >= 40 or b["high_count"] > 0:
+            risk_level = "High"
+            color_hex = "#ea580c"
+            color_tier = "high"
+        elif risk_indicator >= 20 or b["medium_count"] > 0:
+            risk_level = "Medium"
+            color_hex = "#d97706"
+            color_tier = "medium"
+        else:
+            risk_level = "Low"
+            color_hex = "#16a34a"
+            color_tier = "low"
+
+        zone_summary.append({
+            "zone": b["zone"],
+            "total_events": b["total_events"],
+            "incident_count": b["incident_count"],
+            "ppe_violation_count": b["ppe_violation_count"],
+            "critical_count": b["critical_count"],
+            "high_count": b["high_count"],
+            "medium_count": b["medium_count"],
+            "low_count": b["low_count"],
+            "risk_indicator": risk_indicator,
+            "risk_level": risk_level,
+            "color_hex": color_hex,
+            "color_tier": color_tier,
+        })
+
+    return {
+        "project_id": project_id,
+        "zone_summary": zone_summary,
+        "events": events[:50],
+        "total_events": len(events),
+    }
+
+
 

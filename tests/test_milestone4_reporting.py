@@ -125,6 +125,29 @@ class TestMilestone4ReportingAndOrchestration(unittest.TestCase):
         self.assertEqual(r_gov.status_code, 200)
         self.assertGreaterEqual(len(r_gov.json()["known_limitations"]), 4)
 
+    def test_06_risk_heatmap_and_dynamic_image_upload(self):
+        """Verify /risk/heatmap aggregation by zone and dynamic /compliance/inspect-image upload."""
+        sample_img = PROJECT_ROOT / "test_images" / "construction_site_test.png"
+        with open(sample_img, "rb") as f:
+            r_up = self.client.post(
+                "/compliance/inspect-image",
+                files={"file": ("construction_site_test.png", f, "image/png")},
+                data={"zone_name": "Zone B - Perimeter Scaffolding", "time_at_risk_minutes": "45"},
+            )
+        self.assertEqual(r_up.status_code, 200)
+        up_data = r_up.json()
+        self.assertIn("equipped_items", up_data)
+        self.assertIn("total_workers", up_data)
+        self.assertGreaterEqual(up_data["total_workers"], 1)
+
+        r_hm = self.client.get("/risk/heatmap")
+        self.assertEqual(r_hm.status_code, 200)
+        hm_data = r_hm.json()
+        self.assertGreaterEqual(len(hm_data["zone_summary"]), 4)
+        self.assertIn("risk_indicator", hm_data["zone_summary"][0])
+        self.assertIn("color_tier", hm_data["zone_summary"][0])
+        self.assertGreaterEqual(len(hm_data["events"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

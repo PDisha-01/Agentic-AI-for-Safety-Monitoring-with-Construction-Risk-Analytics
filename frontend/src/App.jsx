@@ -62,10 +62,12 @@ import {
   Line,
 } from 'recharts'
 
+import { API_BASE } from './api'
 import SafetyAgentRunnerPanel from './components/SafetyAgentRunnerPanel'
 import ComplianceAgentStandalonePanel from './components/ComplianceAgentStandalonePanel'
 import InsuranceAgentWorkspace from './components/InsuranceAgentWorkspace'
 import ReportingCommandCenter from './components/ReportingCommandCenter'
+import RiskHeatMapPanel from './components/RiskHeatMapPanel'
 
 // Default Active Construction Sector Hazards for HazardHawk AI
 const DEFAULT_CONSTRUCTION_HAZARDS = [
@@ -440,6 +442,8 @@ export default function App() {
 
   // Site Photo Compliance Inspection & Time-at-Risk State
   const [m3InspectLoading, setM3InspectLoading] = useState(false)
+  const [m3InspectError, setM3InspectError] = useState('')
+  const [m3LastUploadedFile, setM3LastUploadedFile] = useState(null)
   const [m3InspectZone, setM3InspectZone] = useState('Zone B - Perimeter Scaffolding')
   const [m3InspectDuration, setM3InspectDuration] = useState(45)
   const [m3ViolationSearchId, setM3ViolationSearchId] = useState('VIO-2026-SCAF-8910')
@@ -632,106 +636,157 @@ export default function App() {
     return resultPayload
   }
 
+  // Execute real backend YOLO11n + Compliance Agent inspection for any uploaded or sample image
+  async function executeBackendComplianceInspect({
+    fileObj = null,
+    samplePath = null,
+    fileName = 'site_photo.jpg',
+    fileSize = 'Uploaded File',
+    zoneName = m3InspectZone,
+    duration = m3InspectDuration,
+    workerName = 'Worker #1 (Field Operative)',
+    previewUrl = m3SelectedImagePreview,
+  }) {
+    setM3InspectLoading(true)
+    setM3InspectError('')
+
+    try {
+      let uploadFile = fileObj
+      if (!uploadFile && samplePath) {
+        const imgRes = await fetch(samplePath)
+        if (!imgRes.ok) throw new Error('Could not load sample image.')
+        const blob = await imgRes.blob()
+        uploadFile = new File([blob], fileName, { type: blob.type || 'image/jpeg' })
+      }
+      if (!uploadFile) {
+        throw new Error('Please upload a site photo or select a sample image.')
+      }
+
+      const formData = new FormData()
+      formData.append('zone_name', zoneName)
+      formData.append('time_at_risk_minutes', String(duration))
+      formData.append('worker_id', workerName)
+      formData.append('file', uploadFile)
+
+      const res = await fetch(`${API_BASE}/compliance/inspect-image`, {
+        method: 'POST',
+        body: formData,
+      })
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}))
+        throw new Error(errBody.detail || `Backend returned ${res.status}`)
+      }
+      const data = await res.json()
+
+      const resultPayload = {
+        status: data.status || 'success',
+        incident_id: data.incident_id,
+        zone_name: data.zone_name || zoneName,
+        worker_id: data.worker_id || workerName,
+        photo_name: fileName,
+        photo_size: fileSize,
+        compliance_result: data.compliance_result,
+        mandatory_ppe_for_zone: data.mandatory_ppe_for_zone || [],
+        missing_mandatory_items: data.missing_mandatory_items || [],
+        equipped_items: data.equipped_items || [],
+        total_workers: data.total_workers ?? 0,
+        compliant_workers: data.compliant_workers ?? 0,
+        ppe_compliance_rate: data.ppe_compliance_rate ?? 100.0,
+        time_at_risk_minutes: data.time_at_risk_minutes ?? duration,
+        risk_escalation_factor: data.risk_escalation_factor ?? 1.25,
+        time_of_risk_assessment: data.time_of_risk_assessment,
+        violations_count: data.violations_count ?? 0,
+        stored_violations: data.stored_violations || [],
+        annotated_image: data.annotated_image || previewUrl,
+        risk_score: data.risk_score,
+        risk_level: data.risk_level,
+        remedial_directive: data.remedial_directive,
+      }
+
+      setM3InspectResult(resultPayload)
+      if (data.stored_violations && data.stored_violations.length > 0) {
+        setM3ViolationRecords(prev => {
+          const seen = new Set(data.stored_violations.map(v => v.violation_id))
+          return [...data.stored_violations, ...prev.filter(v => !seen.has(v.violation_id))]
+        })
+        setM3ViolationSearchId(data.stored_violations[0].violation_id)
+      }
+      loadMilestone3Data()
+    } catch (err) {
+      setM3InspectError(`Photo inspection failed: ${err.message}. Ensure backend is running.`)
+    } finally {
+      setM3InspectLoading(false)
+    }
+  }
+
   // Handler for uploading ANY custom photo from computer
   function handleFileUpload(file) {
     if (!file) return
-    setM3InspectLoading(true)
     const localUrl = URL.createObjectURL(file)
+    setM3LastUploadedFile(file)
     setM3SelectedImagePreview(localUrl)
     setM3SelectedFileName(file.name)
     const sizeKb = `${(file.size / 1024).toFixed(1)} KB`
     setM3SelectedFileSize(sizeKb)
 
-    // Automatically adapt zone if filename contains hints
     let targetZone = m3InspectZone
     const nameLower = file.name.toLowerCase()
     if (nameLower.includes('trench') || nameLower.includes('excavat')) {
       targetZone = 'Zone C - Ground Trench & Excavation'
       setM3InspectZone(targetZone)
     } else if (nameLower.includes('concrete') || nameLower.includes('slab') || nameLower.includes('pour')) {
-      targetZone = 'Zone D - Floor 6 Concrete Pour Slab'
+      targetZone = 'Zone D - Concrete Slab Cast Floor 6'
       setM3InspectZone(targetZone)
     } else if (nameLower.includes('crane') || nameLower.includes('logist') || nameLower.includes('truck')) {
-      targetZone = 'Zone A - Ground Logistics & Staging'
+      targetZone = 'Zone A - Tower Crane Sector'
       setM3InspectZone(targetZone)
     } else if (nameLower.includes('scaffold') || nameLower.includes('height') || nameLower.includes('elevat')) {
       targetZone = 'Zone B - Perimeter Scaffolding'
       setM3InspectZone(targetZone)
     }
 
-    // Immediately audit and update all details for this photo!
-    runComplianceAudit({
-      imageSrc: localUrl,
+    executeBackendComplianceInspect({
+      fileObj: file,
       fileName: file.name,
       fileSize: sizeKb,
       zoneName: targetZone,
       duration: m3InspectDuration,
-      workerName: `Worker in ${file.name.replace(/\.[^/.]+$/, "")}`,
+      workerName: `Worker (${file.name.replace(/\.[^/.]+$/, '')})`,
+      previewUrl: localUrl,
     })
-
-    // Try backend API in background if online
-    try {
-      const formData = new FormData()
-      formData.append('zone_name', targetZone)
-      formData.append('time_at_risk_minutes', m3InspectDuration.toString())
-      formData.append('worker_id', 'Worker #1 (Field Operative)')
-      formData.append('file', file)
-      fetch('http://127.0.0.1:8000/compliance/inspect-image', { method: 'POST', body: formData })
-        .then(res => res.json())
-        .then(data => {
-          if (data && data.status === 'success') {
-            setM3InspectResult(prev => prev ? {
-              ...prev,
-              incident_id: data.incident_id || prev.incident_id,
-              annotated_image: data.annotated_image && (data.annotated_image.startsWith('http') || data.annotated_image.startsWith('data:')) ? data.annotated_image : prev.annotated_image,
-              stored_violations: (data.stored_violations && data.stored_violations.length > 0) ? data.stored_violations : prev.stored_violations,
-            } : prev)
-            if (data.stored_violations && data.stored_violations.length > 0) {
-              setM3ViolationRecords(prev => {
-                const seen = new Set(data.stored_violations.map(v => v.violation_id))
-                return [...data.stored_violations, ...prev.filter(v => !seen.has(v.violation_id))]
-              })
-              setM3ViolationSearchId(data.stored_violations[0].violation_id)
-            }
-          }
-        })
-        .catch(() => {})
-    } catch {}
-
-    setM3InspectLoading(false)
   }
 
   // Handler for 1-click dataset sample selections
   function handleSampleClick(samplePath, targetZone, sampleName, defaultWorker) {
-    setM3InspectLoading(true)
+    setM3LastUploadedFile(null)
     setM3SelectedImagePreview(samplePath)
     setM3SelectedFileName(sampleName)
     setM3SelectedFileSize('Dataset Archive')
     setM3InspectZone(targetZone)
 
-    runComplianceAudit({
-      imageSrc: samplePath,
+    executeBackendComplianceInspect({
+      samplePath,
       fileName: sampleName,
       fileSize: 'Dataset Archive Image',
       zoneName: targetZone,
       duration: m3InspectDuration,
       workerName: defaultWorker,
+      previewUrl: samplePath,
     })
-    setM3InspectLoading(false)
   }
 
   // Handler when user changes the Zone dropdown
   function handleZoneChange(newZone) {
     setM3InspectZone(newZone)
-    if (m3InspectResult) {
-      runComplianceAudit({
-        imageSrc: m3InspectResult.annotated_image || m3SelectedImagePreview,
-        fileName: m3SelectedFileName,
-        fileSize: m3SelectedFileSize,
-        zoneName: newZone,
-        duration: m3InspectDuration,
-      })
-    }
+    executeBackendComplianceInspect({
+      fileObj: m3LastUploadedFile,
+      samplePath: m3LastUploadedFile ? null : m3SelectedImagePreview,
+      fileName: m3SelectedFileName,
+      fileSize: m3SelectedFileSize,
+      zoneName: newZone,
+      duration: m3InspectDuration,
+      previewUrl: m3SelectedImagePreview,
+    })
   }
 
   // Handler when user moves the Time of Risk duration slider
@@ -764,7 +819,7 @@ export default function App() {
     }
 
     try {
-      const res = await fetch(`http://127.0.0.1:8000/compliance/violations/${encodeURIComponent(id)}`)
+      const res = await fetch(`${API_BASE}/compliance/violations/${encodeURIComponent(id)}`)
       if (res.ok) {
         const data = await res.json()
         setM3RetrievedViolation(data.violation)
@@ -781,10 +836,10 @@ export default function App() {
   async function loadMilestone3Data() {
     try {
       const [chkRes, trailRes, claimsRes, vioRes] = await Promise.all([
-        fetch('http://127.0.0.1:8000/compliance/checklist'),
-        fetch('http://127.0.0.1:8000/compliance/audit-trail'),
-        fetch('http://127.0.0.1:8000/claims'),
-        fetch('http://127.0.0.1:8000/compliance/violations?limit=25'),
+        fetch(`${API_BASE}/compliance/checklist`),
+        fetch(`${API_BASE}/compliance/audit-trail`),
+        fetch(`${API_BASE}/claims`),
+        fetch(`${API_BASE}/compliance/violations?limit=25`),
       ])
       if (chkRes.ok) {
         const d = await chkRes.json()
@@ -866,7 +921,7 @@ export default function App() {
   async function loadPastAssessments() {
     setIsLoadingHistory(true)
     try {
-      const res = await fetch('http://127.0.0.1:8000/assessments?limit=50')
+      const res = await fetch(`${API_BASE}/assessments?limit=50`)
       if (res.ok) {
         const data = await res.json()
         setPastAssessments(data.assessments || [])
@@ -909,7 +964,7 @@ export default function App() {
     loadMilestone3Data()
     async function fetchAlerts() {
       try {
-        const res = await fetch('http://127.0.0.1:8000/alerts?status=ACTIVE')
+        const res = await fetch(`${API_BASE}/alerts?status=ACTIVE`)
         if (res.ok) {
           const data = await res.json()
           setSafetyAlerts(data.alerts || [])
@@ -952,10 +1007,11 @@ export default function App() {
   const borderCol = 'border-slate-300'
   const textMuted = 'text-slate-600'
 
-  // Vision Inspection: Inspect Custom Site Photo
+  // Vision Inspection: Inspect Custom Site Photo (runs automated YOLO11n CV detection)
   async function handleInspectSitePhoto(e) {
     const file = e.target.files?.[0]
     if (!file) return
+    e.target.value = ''
 
     setCvInspectLoading(true)
     setCvError('')
@@ -964,13 +1020,9 @@ export default function App() {
     const formData = new FormData()
     formData.append('file', file)
     formData.append('save_to_database', 'true')
-    formData.append('hazard_severity', String(hazardSeverity))
-    formData.append('likelihood', String(likelihood))
-    formData.append('worker_exposure', String(workerExposure))
-    formData.append('safety_compliance', String(safetyCompliance))
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/analyze', {
+      const res = await fetch(`${API_BASE}/analyze`, {
         method: 'POST',
         body: formData,
       })
@@ -982,9 +1034,9 @@ export default function App() {
       setCvResult(data)
       loadPastAssessments()
     } catch (err) {
-      setCvError(err.message || 'Failed to inspect jobsite photo.')
+      setCvError(`${err.message || 'Failed to inspect jobsite photo.'} Ensure backend API is running on port 8000.`)
     } finally {
-      setTimeout(() => setCvInspectLoading(false), 400)
+      setTimeout(() => setCvInspectLoading(false), 300)
     }
   }
 
@@ -1003,12 +1055,8 @@ export default function App() {
       const formData = new FormData()
       formData.append('file', sampleFile)
       formData.append('save_to_database', 'true')
-      formData.append('hazard_severity', String(hazardSeverity))
-      formData.append('likelihood', String(likelihood))
-      formData.append('worker_exposure', String(workerExposure))
-      formData.append('safety_compliance', String(safetyCompliance))
 
-      const res = await fetch('http://127.0.0.1:8000/analyze', {
+      const res = await fetch(`${API_BASE}/analyze`, {
         method: 'POST',
         body: formData,
       })
@@ -1071,7 +1119,7 @@ export default function App() {
     setAuthError('')
     setAuthSuccess('')
     try {
-      const res = await fetch('http://127.0.0.1:8000/auth/login', {
+      const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
@@ -1133,7 +1181,7 @@ export default function App() {
     }
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/auth/register', {
+      const res = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1195,7 +1243,7 @@ export default function App() {
     }
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/worker-reports', {
+      const res = await fetch(`${API_BASE}/worker-reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reportData),
@@ -1270,7 +1318,7 @@ export default function App() {
               { id: 'site_agents', label: 'Safety Agent', icon: Bot },
               { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },
               { id: 'insurance', label: 'Insurance Agent', icon: FileText },
-              { id: 'reporting', label: 'Reporting & Risk Command', icon: Layers },
+              { id: 'reporting', label: 'Risk & Reports', icon: Layers },
               { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
             ].map(({ id, label, icon: Icon }) => (
               <button
@@ -1351,7 +1399,7 @@ export default function App() {
             { id: 'site_agents', label: 'Safety Agent', icon: Bot },
             { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },
             { id: 'insurance', label: 'Insurance Agent', icon: FileText },
-            { id: 'reporting', label: 'Reporting Command', icon: Layers },
+            { id: 'reporting', label: 'Risk & Reports', icon: Layers },
             { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
           ].map(({ id, label, icon: Icon }) => (
             <button
@@ -1444,7 +1492,7 @@ export default function App() {
                     onClick={() => setActiveTab('reporting')}
                     className="flex items-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 hover:bg-emerald-500 px-4 py-2 font-black text-white transition shadow"
                   >
-                    <Layers size={14} /> Reporting &amp; Risk Command
+                    <Layers size={14} /> Risk &amp; Reports
                   </button>
                 </div>
               </div>
@@ -2753,6 +2801,9 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* Construction Site Risk Heat Map (Grouped by Zone) */}
+            <RiskHeatMapPanel />
           </div>
         )}
 
@@ -2907,14 +2958,14 @@ export default function App() {
                     onChange={(e) => handleZoneChange(e.target.value)}
                     className="w-full rounded-xl border-2 border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-500"
                   >
-                    <option value="Zone B - Perimeter Scaffolding">Zone B - Perimeter Scaffolding (Mandatory: Hard Hat, Vest, Boots, Harness)</option>
-                    <option value="Zone C - Ground Trench & Excavation">Zone C - Ground Trench &amp; Excavation (Mandatory: Hard Hat, Boots, Shoring)</option>
-                    <option value="Zone D - Floor 6 Concrete Pour Slab">Zone D - Concrete Pour Slab (Mandatory: Hard Hat, Vest, Boots, Eyewear, Gloves)</option>
-                    <option value="Zone A - Ground Logistics & Staging">Zone A - Logistics &amp; Staging (Mandatory: Hard Hat, Vest, Boots)</option>
+                    <option value="Zone B - Perimeter Scaffolding">Zone B - Perimeter Scaffolding</option>
+                    <option value="Zone C - Ground Trench & Excavation">Zone C - Ground Trench &amp; Excavation</option>
+                    <option value="Zone D - Concrete Slab Cast Floor 6">Zone D - Concrete Slab Cast Floor 6</option>
+                    <option value="Zone A - Tower Crane Sector">Zone A - Tower Crane Sector</option>
                   </select>
 
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600">
-                    <span className="font-bold text-slate-800">Live Zone Rule:</span> Required details instantly re-evaluate when sector changes.
+                    <span className="font-bold text-slate-800">Live Zone Rule:</span> Required details re-evaluate using YOLO11n detections when sector changes.
                   </div>
                 </div>
 
@@ -2952,12 +3003,14 @@ export default function App() {
                   </div>
 
                   <button
-                    onClick={() => runComplianceAudit({
-                      imageSrc: m3InspectResult?.annotated_image || m3SelectedImagePreview,
+                    onClick={() => executeBackendComplianceInspect({
+                      fileObj: m3LastUploadedFile,
+                      samplePath: m3LastUploadedFile ? null : m3SelectedImagePreview,
                       fileName: m3SelectedFileName,
                       fileSize: m3SelectedFileSize,
                       zoneName: m3InspectZone,
                       duration: m3InspectDuration,
+                      previewUrl: m3SelectedImagePreview,
                     })}
                     disabled={m3InspectLoading}
                     className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 py-2.5 text-xs font-black text-slate-950 transition border-2 border-amber-600 shadow disabled:opacity-50"
@@ -2967,6 +3020,12 @@ export default function App() {
                   </button>
                 </div>
               </div>
+
+              {m3InspectError && (
+                <div className="rounded-xl border-2 border-rose-300 bg-rose-50 p-3 text-xs font-bold text-rose-800">
+                  {m3InspectError}
+                </div>
+              )}
 
               {/* AUDIT RESULTS VIEW: DYNAMICALLY CHANGES WITH PHOTO */}
               {m3InspectResult && (
@@ -3000,7 +3059,7 @@ export default function App() {
                           m3InspectResult.annotated_image && (m3InspectResult.annotated_image.startsWith('http') || m3InspectResult.annotated_image.startsWith('data:') || m3InspectResult.annotated_image.startsWith('blob:'))
                             ? m3InspectResult.annotated_image
                             : m3InspectResult.annotated_image && m3InspectResult.annotated_image.startsWith('/runs/')
-                            ? `http://127.0.0.1:8000${m3InspectResult.annotated_image}`
+                            ? `${API_BASE}${m3InspectResult.annotated_image}`
                             : m3SelectedImagePreview || '/cctv-scaffolding.png'
                         }
                         alt="Audited Construction Site"
@@ -3347,7 +3406,7 @@ export default function App() {
         )}
 
         {/* =========================================================================
-            TAB: MILESTONE 4 — REPORTING AGENT & END-TO-END RISK COMMAND
+            TAB: RISK SUMMARY & REPORTS
             ========================================================================= */}
         {activeTab === 'reporting' && <ReportingCommandCenter />}
 

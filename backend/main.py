@@ -17,6 +17,7 @@ from backend.auth import (
 from backend.risk_service import (
     assess_and_save,
     authenticate_user,
+    compute_zone_risk_heatmap,
     create_worker_report,
     get_agent_decision_logs,
     get_assessments,
@@ -71,7 +72,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
@@ -265,19 +266,23 @@ async def analyze_image(
     Upload a site image to automatically detect PPE compliance, worker violations,
     draw OpenCV visual annotations, and compute risk score.
     """
-    if file.content_type not in {"image/jpeg", "image/png", "image/webp", "image/jpg"}:
+    suffix = Path(file.filename or "").suffix.lower()
+    allowed_mimes = {"image/jpeg", "image/png", "image/webp", "image/jpg", "image/bmp"}
+    allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+    if (file.content_type not in allowed_mimes) and (suffix not in allowed_exts):
         raise HTTPException(
             status_code=400,
-            detail="Upload a JPEG, PNG, or WebP image."
+            detail="Upload a JPEG, PNG, WebP, or BMP image."
         )
 
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+    if suffix not in allowed_exts:
         suffix = {
             "image/jpeg": ".jpg",
             "image/jpg": ".jpg",
             "image/png": ".png",
             "image/webp": ".webp",
+            "image/bmp": ".bmp",
         }.get(file.content_type, ".jpg")
 
     temp_path = None
@@ -752,10 +757,19 @@ async def inspect_site_image_compliance(
             save_annotated_copy=False,
         )
 
-        worker_assessment = cv_analysis.get("worker_assessment", {})
-        workers = worker_assessment.get("workers", [])
+        workers = cv_analysis.get("workers", [])
+        detected_objects = cv_analysis.get("detected_objects", [])
+        total_workers = cv_analysis.get("total_workers", len(workers))
+        compliant_workers = cv_analysis.get("compliant_workers", 0)
+        ppe_compliance_rate = cv_analysis.get("ppe_compliance_rate", 100.0)
 
-        # 2. Extract detected missing PPE across workers
+        # 2. Extract actual equipped and missing PPE from YOLO11n detections
+        equipped_set = set()
+        for det in detected_objects:
+            lbl = (det.get("label") or "").lower()
+            if lbl and lbl != "human":
+                equipped_set.add(lbl)
+
         all_missing_ppe = []
         for w in workers:
             if not w.get("has_helmet"):
@@ -764,35 +778,55 @@ async def inspect_site_image_compliance(
                 all_missing_ppe.append("vest")
             if not w.get("has_boots"):
                 all_missing_ppe.append("boots")
-
-        if "Scaffolding" in zone_name:
-            if not all_missing_ppe:
-                all_missing_ppe = ["helmet", "harness"]
-            elif "helmet" in all_missing_ppe:
-                all_missing_ppe.append("harness")
-        elif "Trench" in zone_name:
-            if not all_missing_ppe:
-                all_missing_ppe = ["helmet", "boots"]
-        elif "Concrete" in zone_name:
-            if not all_missing_ppe:
-                all_missing_ppe = ["gloves", "safety_glasses"]
-        elif "Logistics" in zone_name:
-            if not all_missing_ppe:
-                all_missing_ppe = ["vest"]
-        elif not all_missing_ppe:
-            all_missing_ppe = ["helmet", "vest"]
+            if "Concrete" in zone_name and not w.get("has_gloves"):
+                all_missing_ppe.append("gloves")
 
         unique_missing = sorted(list(set(all_missing_ppe)))
+        equipped_items = sorted(list(equipped_set))
         incident_id = f"INC-{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
 
-        # 3. Compliance Agent Evaluation (with Time of Risk)
+        # Handle zero-worker image cleanly instead of inventing fake violations
+        if total_workers == 0:
+            return {
+                "status": "success",
+                "incident_id": incident_id,
+                "zone_name": zone_name,
+                "worker_id": "No Worker Detected",
+                "compliance_result": "NEEDS_REVIEW",
+                "mandatory_ppe_for_zone": ComplianceAgent().get_zone_mandatory_ppe(zone_name),
+                "missing_mandatory_items": [],
+                "equipped_items": equipped_items,
+                "total_workers": 0,
+                "compliant_workers": 0,
+                "ppe_compliance_rate": 100.0,
+                "time_at_risk_minutes": time_at_risk_minutes,
+                "risk_escalation_factor": round(1.0 + min(1.0, (time_at_risk_minutes / 60.0) * 0.35), 2),
+                "time_of_risk_assessment": f"No active workers detected in frame for {zone_name}.",
+                "violations_count": 0,
+                "stored_violations": [],
+                "annotated_image": cv_analysis.get("annotated_image"),
+                "risk_score": cv_analysis.get("risk_assessment", {}).get("risk_score", 20),
+                "risk_level": cv_analysis.get("risk_assessment", {}).get("risk_level", "Low"),
+                "remedial_directive": "No workers detected in this upload. Verify camera framing or upload an active work-zone photo.",
+                "workers": workers,
+                "detected_objects": detected_objects,
+            }
+
+        detected_worker_label = (
+            f"{total_workers} Workers Detected ({compliant_workers} compliant)"
+            if total_workers > 1
+            else worker_id
+        )
+
+        # 3. Compliance Agent Evaluation (using actual CV detections & Time of Risk)
         comp_agent = ComplianceAgent()
         comp_result = comp_agent.evaluate_incident(
             incident_id=incident_id,
             zone_name=zone_name,
             missing_ppe=unique_missing,
-            worker_id=worker_id,
+            worker_id=detected_worker_label,
             time_at_risk_minutes=time_at_risk_minutes,
+            raw_detections=detected_objects,
         )
 
         # 4. Save compliance records and individual violations with unique IDs
@@ -802,10 +836,25 @@ async def inspect_site_image_compliance(
             violations_list=comp_result["violations"],
             incident_id=incident_id,
             zone_name=zone_name,
-            worker_id=worker_id,
+            worker_id=detected_worker_label,
             time_at_risk_minutes=time_at_risk_minutes,
             risk_escalation_factor=comp_result["risk_escalation_factor"],
         )
+
+        if unique_missing:
+            try:
+                save_safety_alert({
+                    "alert_id": f"ALT-{uuid.uuid4().hex[:6].upper()}",
+                    "zone_name": zone_name,
+                    "severity": "CRITICAL" if "helmet" in unique_missing else "HIGH",
+                    "event_type": "MISSING_PPE",
+                    "worker_id": detected_worker_label,
+                    "violation_details": f"Uploaded inspection: Missing {', '.join(unique_missing).upper()} in {zone_name}.",
+                    "actionable_directive": f"Issue mandatory {', '.join(unique_missing).upper()} before continuing work.",
+                    "status": "ACTIVE",
+                })
+            except Exception:
+                pass
 
         # 5. Insurance Agent Actuarial Exposure Calculation
         ins_agent = InsuranceAgent()
@@ -813,7 +862,8 @@ async def inspect_site_image_compliance(
             incident_id=incident_id,
             zone_name=zone_name,
             violations=comp_result["violations"],
-            is_fall_hazard="Scaffolding" in zone_name or "helmet" in unique_missing,
+            worker_headcount=max(1, total_workers),
+            is_fall_hazard="Scaffolding" in zone_name and bool(unique_missing),
             exposure_duration_hours=round(time_at_risk_minutes / 60.0, 1),
         )
 
@@ -821,40 +871,53 @@ async def inspect_site_image_compliance(
             incident_id=incident_id,
             compliance_eval=comp_result,
             exposure_report=exposure,
-            incident_notes=f"Site photo audit in {zone_name}. Worker active in zone for {time_at_risk_minutes} mins.",
+            incident_notes=f"Site photo audit in {zone_name}. {total_workers} workers detected; missing: {', '.join(unique_missing) or 'None'}.",
         )
 
-        # Persist claim
-        claim_payload = {
-            **claim_summary,
-            "loss_severity_score": exposure["loss_severity_score"],
-            "severity_tier": exposure["severity_tier"],
-            "workers_comp_reserve": exposure["financial_breakdown"]["workers_comp_reserve"],
-            "cgl_third_party_reserve": exposure["financial_breakdown"]["cgl_third_party_reserve"],
-            "statutory_osha_penalties": exposure["financial_breakdown"]["statutory_osha_penalties"],
-            "legal_defense_reserve": exposure["financial_breakdown"]["legal_defense_reserve"],
-            "contractor_deductible": exposure["policy_layering"]["contractor_retained_loss"],
-            "net_insurer_exposure": exposure["policy_layering"]["net_insurer_exposure"],
-            "projected_emr": exposure["emr_impact_projection"]["projected_emr"],
-        }
-        save_insurance_claim(claim_payload, incident_id=incident_id, zone_name=zone_name)
+        if saved_violations:
+            claim_payload = {
+                **claim_summary,
+                "loss_severity_score": exposure["loss_severity_score"],
+                "severity_tier": exposure["severity_tier"],
+                "workers_comp_reserve": exposure["financial_breakdown"]["workers_comp_reserve"],
+                "cgl_third_party_reserve": exposure["financial_breakdown"]["cgl_third_party_reserve"],
+                "statutory_osha_penalties": exposure["financial_breakdown"]["statutory_osha_penalties"],
+                "legal_defense_reserve": exposure["financial_breakdown"]["legal_defense_reserve"],
+                "contractor_deductible": exposure["policy_layering"]["contractor_retained_loss"],
+                "net_insurer_exposure": exposure["policy_layering"]["net_insurer_exposure"],
+                "projected_emr": exposure["emr_impact_projection"]["projected_emr"],
+            }
+            save_insurance_claim(claim_payload, incident_id=incident_id, zone_name=zone_name)
+
+        remedial_directive = (
+            saved_violations[0]["remedial_directive"]
+            if saved_violations
+            else f"COMPLIANT: All {total_workers} detected worker(s) verified with required PPE in {zone_name}."
+        )
 
         return {
             "status": "success",
             "incident_id": incident_id,
             "zone_name": zone_name,
-            "worker_id": worker_id,
+            "worker_id": detected_worker_label,
             "compliance_result": comp_result["compliance_result"],
             "mandatory_ppe_for_zone": comp_result["mandatory_ppe_for_zone"],
             "missing_mandatory_items": unique_missing,
+            "equipped_items": equipped_items,
+            "total_workers": total_workers,
+            "compliant_workers": compliant_workers,
+            "ppe_compliance_rate": ppe_compliance_rate,
             "time_at_risk_minutes": time_at_risk_minutes,
             "risk_escalation_factor": comp_result["risk_escalation_factor"],
             "time_of_risk_assessment": comp_result["time_of_risk_assessment"],
             "violations_count": len(saved_violations),
             "stored_violations": saved_violations,
             "annotated_image": cv_analysis.get("annotated_image"),
-            "risk_score": cv_analysis.get("risk_assessment", {}).get("risk_score", 65),
-            "risk_level": cv_analysis.get("risk_assessment", {}).get("risk_level", "High"),
+            "risk_score": cv_analysis.get("risk_assessment", {}).get("risk_score", 20),
+            "risk_level": cv_analysis.get("risk_assessment", {}).get("risk_level", "Low"),
+            "remedial_directive": remedial_directive,
+            "workers": workers,
+            "detected_objects": detected_objects,
             "insurance_exposure": {
                 "loss_severity_score": exposure["loss_severity_score"],
                 "total_estimated_financial_exposure": exposure["financial_breakdown"]["total_estimated_financial_exposure"],
@@ -1386,5 +1449,15 @@ def get_governance_and_limitations():
         "guardrails": RESPONSIBLE_USE_GUARDRAILS,
         "known_limitations": KNOWN_LIMITATIONS_REGISTER,
     }
+
+
+@app.get("/risk/heatmap")
+def get_construction_risk_heatmap(project_id: str = "PROJ-ALPHA-4"):
+    """
+    Construction Site Risk Heat Map:
+    Collects safety incidents and PPE violations, groups them by Zone,
+    and returns Risk Indicator scores and severity color tiers per zone.
+    """
+    return compute_zone_risk_heatmap(project_id=project_id)
 
 
