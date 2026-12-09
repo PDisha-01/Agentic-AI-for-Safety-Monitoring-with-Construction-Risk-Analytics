@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
@@ -192,3 +192,48 @@ class ComplianceViolationRecord(Base):
         nullable=False,
     )
 
+
+class GeneratedReportRecord(Base):
+    __tablename__ = "generated_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    report_id: Mapped[str] = mapped_column(String(60), unique=True, index=True, nullable=False)
+    run_id: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    incident_id: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    report_type: Mapped[str] = mapped_column(String(30), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    project_name: Mapped[str] = mapped_column(String(150), default="Metro Tower Phase III", nullable=False)
+    zone_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    aggregate_risk_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    risk_tier: Mapped[str] = mapped_column(String(30), default="MODERATE", nullable=False)
+    escalation_level: Mapped[str] = mapped_column(String(50), default="ROUTINE_MONITORING", nullable=False)
+    escalation_status: Mapped[str] = mapped_column(String(40), default="OPEN", nullable=False)
+    summary_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    lineage_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    report_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class AgentDecisionLogRecord(Base):
+    __tablename__ = "agent_decision_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    log_id: Mapped[str] = mapped_column(String(60), unique=True, index=True, nullable=False)
+    run_id: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    agent_name: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    stage: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="completed", nullable=False)
+    input_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    decision_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.95, nullable=False)
+    evidence_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    error_recovered: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

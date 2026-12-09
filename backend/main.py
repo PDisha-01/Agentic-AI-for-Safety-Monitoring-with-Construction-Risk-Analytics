@@ -3,8 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 from typing import Optional
+import uuid
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 
@@ -17,11 +18,14 @@ from backend.risk_service import (
     assess_and_save,
     authenticate_user,
     create_worker_report,
+    get_agent_decision_logs,
     get_assessments,
     get_audit_evidence_trail,
     get_compliance_records,
     get_compliance_violation_by_id,
     get_compliance_violations,
+    get_generated_report_by_id,
+    get_generated_reports,
     get_incident_violations,
     get_insurance_claim_by_id,
     get_insurance_claims,
@@ -30,34 +34,44 @@ from backend.risk_service import (
     get_zone_safety_analytics,
     initialize_database,
     register_user,
+    save_agent_decision_logs,
     save_audit_evidence_trail,
     save_compliance_record,
     save_compliance_violations,
     save_cv_assessment,
+    save_generated_reports,
     save_insurance_claim,
     save_safety_alert,
     update_alert_status,
+    update_report_escalation_status,
     update_user_profile,
 )
 from detection.cv_visualizer import process_video
 from detection.risk_assessment import analyze_site_image
-from src.compliance_agent import REGULATORY_CHECKLIST, ComplianceAgent
-from src.insurance_agent import DEFAULT_POLICY_ASSUMPTIONS, InsuranceAgent
+from src.compliance_agent import REGULATORY_CHECKLIST, ComplianceAgent, run_compliance_agent
+from src.insurance_agent import DEFAULT_POLICY_ASSUMPTIONS, InsuranceAgent, run_insurance_agent
 from src.milestone3_orchestrator import run_milestone3_pipeline
+from src.milestone4_orchestrator import run_milestone4_pipeline
+from src.reporting_agent import (
+    KNOWN_LIMITATIONS_REGISTER,
+    RESPONSIBLE_USE_GUARDRAILS,
+    export_report_content,
+    run_reporting_agent,
+)
 from src.safety_agent import ZONE_PROFILES, run_safety_agent
 from src.site_risk_agent import site_risk_agent
 
 app = FastAPI(
     title="Construction Safety Risk Analytics API",
-    description="Agentic AI and Computer Vision with JWT Authentication (HazardHawk AI)",
-    version="2.1.0",
+    description="Agentic AI, Computer Vision, Compliance, Insurance & Reporting Intelligence (HazardHawk AI / BuildSure)",
+    version="4.0.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -72,15 +86,24 @@ def health_check():
     return {
         "status": "online",
         "service": "Construction Safety Risk Analytics API",
-        "milestone": "Milestone 2 - Advanced Computer Vision & Automated Hazard Detection",
+        "milestone": "Milestone 2 -> Milestone 4 - End-to-End Agentic Risk Intelligence & Reporting",
         "auth": "JWT Authentication Enabled",
         "yolo_model": "YOLO11n-Construction-PPE (boots, gloves, helmet, human, vest)",
+        "agents": [
+            "SiteRiskAgent (LangGraph)",
+            "SafetyAgent (LangGraph + YOLO11n)",
+            "ComplianceAgent (LangGraph + OSHA/ISO + SHA-256)",
+            "InsuranceAgent (LangGraph + Actuarial + FNOL)",
+            "ReportingAgent (LangGraph + Risk Aggregation)",
+        ],
         "features": [
             "jwt_authentication",
             "automated_ppe_compliance",
             "opencv_bounding_box_and_hud_rendering",
             "video_stream_safety_analytics",
             "langgraph_risk_agent_integration",
+            "compliance_and_insurance_agents",
+            "reporting_and_risk_aggregation_engine",
             "sqlite_persistence",
         ],
     }
@@ -944,6 +967,424 @@ def run_milestone3_demo_endpoint(request: Milestone3DemoRequest):
         "demo_result": result,
         "recent_claims": get_insurance_claims(limit=5),
         "recent_audit_trail": get_audit_evidence_trail(limit=10),
+    }
+
+
+# =========================================================================
+# Standalone Separated Agent Endpoints (Safety, Compliance, Insurance)
+# =========================================================================
+
+@app.get("/alerts")
+def list_alerts_alias(status: Optional[str] = None, limit: int = 50):
+    """Compatibility alias for /safety/alerts."""
+    return {"alerts": get_safety_alerts(status_filter=status, limit=limit)}
+
+
+class StandaloneSafetyRequest(BaseModel):
+    zone_name: str = "Zone B - Perimeter Scaffolding"
+    scenario: str = Field(default="unsafe", description="normal_safe, unsafe, recurring_pattern, or error_recovery")
+
+
+@app.post("/agents/safety/run")
+def run_standalone_safety_agent(request: StandaloneSafetyRequest):
+    """Execute the Safety Agent (LangGraph + YOLO11n PPE Checks) independently."""
+    scenario_map = {
+        "normal": "normal_safe",
+        "normal_safe": "normal_safe",
+        "unsafe": None,
+        "recurring_pattern": "recurring_pattern",
+        "error_recovery": "error_recovery",
+    }
+    scenario_key = scenario_map.get(request.scenario.lower(), None)
+    default_img = str(Path(__file__).resolve().parent.parent / "test_images" / "construction_site_test.png")
+
+    output = run_safety_agent(
+        image_path=default_img,
+        zone_name=request.zone_name,
+        scenario_override=scenario_key,
+    )
+
+    for alert in output.get("generated_alerts", []):
+        try:
+            save_safety_alert(alert)
+        except Exception:
+            pass
+
+    save_agent_decision_logs([{
+        "log_id": f"LOG-{uuid.uuid4().hex[:8].upper()}",
+        "run_id": f"SAFETY-{uuid.uuid4().hex[:6].upper()}",
+        "agent_name": "SafetyAgent",
+        "stage": "Standalone Safety & PPE Inspection",
+        "status": output.get("status", "completed"),
+        "input_summary": f"Zone={request.zone_name}, Scenario={request.scenario}",
+        "decision_summary": f"Compliance={output.get('compliance_rate')}% | Risk={output.get('risk_score')} | Alerts={len(output.get('generated_alerts', []))}",
+        "confidence": 0.72 if output.get("error_flag") else 0.96,
+        "evidence_hash": "",
+        "error_recovered": bool(output.get("error_flag", False)),
+    }])
+
+    return {
+        "status": "success",
+        "agent_output": output,
+        "updated_zones": get_zone_safety_analytics(),
+        "recent_alerts": get_safety_alerts(limit=20),
+    }
+
+
+class StandaloneComplianceRequest(BaseModel):
+    incident_id: Optional[str] = None
+    zone_name: str = "Zone B - Perimeter Scaffolding"
+    missing_ppe: list[str] = ["helmet", "boots"]
+    worker_id: str = "Worker #3 (Rajeev Sharma)"
+    time_at_risk_minutes: int = Field(default=45, ge=1, le=480)
+    tamper_simulation: bool = False
+
+
+@app.post("/agents/compliance/run")
+def run_standalone_compliance_agent(request: StandaloneComplianceRequest):
+    """Execute the Compliance Agent (LangGraph + OSHA 1926 + SHA-256) independently."""
+    output = run_compliance_agent(
+        zone_name=request.zone_name,
+        missing_ppe=request.missing_ppe,
+        worker_id=request.worker_id,
+        time_at_risk_minutes=request.time_at_risk_minutes,
+        incident_id=request.incident_id,
+        tamper_simulation=request.tamper_simulation,
+    )
+    eval_data = output["evaluation"]
+    inc_id = output["incident_id"]
+
+    save_compliance_record(eval_data)
+    save_audit_evidence_trail(eval_data["audit_trail"], incident_id=inc_id)
+    saved_violations = save_compliance_violations(
+        violations_list=eval_data.get("violations", []),
+        incident_id=inc_id,
+        zone_name=request.zone_name,
+        worker_id=request.worker_id,
+        time_at_risk_minutes=request.time_at_risk_minutes,
+        risk_escalation_factor=eval_data.get("risk_escalation_factor", 1.25),
+    )
+
+    first_hash = (eval_data.get("audit_trail") or [{}])[0].get("evidence_hash", "")
+    save_agent_decision_logs([{
+        "log_id": f"LOG-{uuid.uuid4().hex[:8].upper()}",
+        "run_id": f"COMP-{uuid.uuid4().hex[:6].upper()}",
+        "agent_name": "ComplianceAgent",
+        "stage": "Standalone Regulatory Audit",
+        "status": output.get("status", "completed"),
+        "input_summary": f"Zone={request.zone_name}, Missing={request.missing_ppe}, Tamper={request.tamper_simulation}",
+        "decision_summary": f"Verdict={eval_data.get('compliance_result')} | Violations={len(saved_violations)}",
+        "confidence": 0.95,
+        "evidence_hash": first_hash,
+        "error_recovered": bool(output.get("error_flag", False)),
+    }])
+
+    return {
+        "status": "success",
+        "agent_output": output,
+        "saved_violations": saved_violations,
+        "recent_audit_trail": get_audit_evidence_trail(limit=15),
+        "recent_violations": get_compliance_violations(limit=25),
+    }
+
+
+class StandaloneInsuranceRequest(BaseModel):
+    incident_id: Optional[str] = None
+    zone_name: str = "Zone B - Perimeter Scaffolding"
+    worker_id: str = "Worker #3 (Rajeev Sharma)"
+    missing_ppe: list[str] = ["helmet", "harness"]
+    worker_headcount: int = Field(default=1, ge=1, le=50)
+    is_fall_hazard: bool = True
+    is_repeat_violation: bool = False
+    exposure_duration_hours: float = Field(default=1.5, ge=0.1, le=24.0)
+    incident_notes: Optional[str] = None
+    simulate_underwriting_error: bool = False
+    persist_claim: bool = True
+
+
+@app.post("/agents/insurance/run")
+def run_standalone_insurance_agent(request: StandaloneInsuranceRequest):
+    """Execute the Insurance Agent (LangGraph + Actuarial + FNOL) independently."""
+    # Map missing PPE into structured violation entries for actuarial modeling
+    severity_lookup = {
+        "helmet": ("CRITICAL", "OSHA 29 CFR 1926.100(a)", 16131.0),
+        "harness": ("CRITICAL", "OSHA 29 CFR 1926.501(b)(1)", 16131.0),
+        "vest": ("HIGH", "OSHA 29 CFR 1926.95(a)", 11840.0),
+        "boots": ("MEDIUM", "OSHA 29 CFR 1926.96", 5800.0),
+        "gloves": ("MEDIUM", "OSHA 29 CFR 1926.102(a)(1)", 7250.0),
+    }
+    violations = []
+    for item in request.missing_ppe:
+        sev, std, fine = severity_lookup.get(item.lower(), ("HIGH", "OSHA 29 CFR 1926.20", 11840.0))
+        violations.append({
+            "title": f"Missing {item.title()}",
+            "standard": std,
+            "iso_clause": "ISO 45001:2018 Cl. 8.1.2",
+            "severity": sev,
+            "infraction_details": f"Missing mandatory {item.upper()} in {request.zone_name}.",
+            "statutory_penalty_estimate": fine,
+            "evidence_hash": "standalone-underwriting-hash",
+        })
+
+    output = run_insurance_agent(
+        zone_name=request.zone_name,
+        violations=violations,
+        worker_id=request.worker_id,
+        worker_headcount=request.worker_headcount,
+        is_fall_hazard=request.is_fall_hazard,
+        is_repeat_violation=request.is_repeat_violation,
+        exposure_duration_hours=request.exposure_duration_hours,
+        incident_id=request.incident_id,
+        incident_notes=request.incident_notes,
+        simulate_underwriting_error=request.simulate_underwriting_error,
+    )
+
+    exposure = output["exposure_report"]
+    claim_summary = output["claim_summary"]
+
+    if request.persist_claim:
+        claim_payload = {
+            **claim_summary,
+            "loss_severity_score": exposure["loss_severity_score"],
+            "severity_tier": exposure["severity_tier"],
+            "workers_comp_reserve": exposure["financial_breakdown"]["workers_comp_reserve"],
+            "cgl_third_party_reserve": exposure["financial_breakdown"]["cgl_third_party_reserve"],
+            "statutory_osha_penalties": exposure["financial_breakdown"]["statutory_osha_penalties"],
+            "legal_defense_reserve": exposure["financial_breakdown"]["legal_defense_reserve"],
+            "contractor_deductible": exposure["policy_layering"]["contractor_retained_loss"],
+            "net_insurer_exposure": exposure["policy_layering"]["net_insurer_exposure"],
+            "projected_emr": exposure["emr_impact_projection"]["projected_emr"],
+        }
+        try:
+            save_insurance_claim(claim_payload, incident_id=output["incident_id"], zone_name=request.zone_name)
+        except Exception:
+            pass
+
+    save_agent_decision_logs([{
+        "log_id": f"LOG-{uuid.uuid4().hex[:8].upper()}",
+        "run_id": f"INS-{uuid.uuid4().hex[:6].upper()}",
+        "agent_name": "InsuranceAgent",
+        "stage": "Standalone Underwriting & FNOL",
+        "status": output.get("status", "completed"),
+        "input_summary": f"Zone={request.zone_name}, Missing={request.missing_ppe}, Repeat={request.is_repeat_violation}",
+        "decision_summary": f"LSS={exposure['loss_severity_score']}/100 | Exposure=${exposure['financial_breakdown']['total_estimated_financial_exposure']:,.2f}",
+        "confidence": 0.91,
+        "evidence_hash": "",
+        "error_recovered": bool(output.get("error_flag", False)),
+    }])
+
+    return {
+        "status": "success",
+        "agent_output": output,
+        "recent_claims": get_insurance_claims(limit=15),
+    }
+
+
+# =========================================================================
+# Milestone 4: Reporting Agent, Risk Aggregation & End-to-End Orchestration
+# =========================================================================
+
+class Milestone4OrchestrateRequest(BaseModel):
+    scenario: str = Field(default="standard_e2e", description="standard_e2e, compliant_normal, or error_recovery")
+    zone_name: str = Field(default="Zone B - Perimeter Scaffolding")
+    worker_id: str = Field(default="Worker #3 (Rajeev Sharma)")
+    time_at_risk_minutes: int = Field(default=45, ge=5, le=480)
+    project_name: str = Field(default="Metro Tower Phase III - Site Alpha-4")
+
+
+class ReportingOnlyRequest(BaseModel):
+    zone_name: str = "Zone B - Perimeter Scaffolding"
+    project_name: str = "Metro Tower Phase III - Site Alpha-4"
+    safety_risk_score: int = Field(default=68, ge=0, le=100)
+    compliance_rate: float = Field(default=80.0, ge=0.0, le=100.0)
+    loss_severity_score: float = Field(default=74.0, ge=0.0, le=100.0)
+    simulate_reporting_error: bool = False
+
+
+class EscalationUpdateRequest(BaseModel):
+    escalation_status: str = Field(default="ESCALATED_TO_DIRECTOR")
+
+
+@app.post("/agents/reporting/run")
+def run_standalone_reporting_agent(request: ReportingOnlyRequest):
+    """Execute the Reporting Agent & Risk Aggregation Engine independently."""
+    reporting_out = run_reporting_agent(
+        zone_name=request.zone_name,
+        project_name=request.project_name,
+        safety_output={
+            "risk_score": request.safety_risk_score,
+            "compliance_rate": request.compliance_rate,
+            "total_workers": 4,
+            "compliant_workers": 3 if request.compliance_rate < 100 else 4,
+            "generated_alerts": [],
+        },
+        compliance_eval={
+            "compliance_rate": request.compliance_rate,
+            "compliance_result": "VIOLATION" if request.compliance_rate < 100 else "PASS",
+            "overall_status": "NON_COMPLIANT" if request.compliance_rate < 100 else "FULLY_COMPLIANT",
+            "checks_evaluated": 4,
+            "risk_escalation_factor": 1.25,
+            "violations": [],
+            "audit_trail": [],
+        },
+        exposure_report={
+            "loss_severity_score": request.loss_severity_score,
+            "severity_tier": "HIGH EXPOSURE" if request.loss_severity_score >= 60 else "LOW INCIDENT",
+            "zone_multiplier": 1.8,
+            "financial_breakdown": {
+                "workers_comp_reserve": 85000.0,
+                "cgl_third_party_reserve": 35000.0,
+                "statutory_osha_penalties": 16131.0,
+                "legal_defense_reserve": 40000.0,
+                "stoppage_and_delay_losses": 25000.0,
+                "total_estimated_financial_exposure": 201131.0,
+            },
+            "policy_layering": {
+                "contractor_retained_loss": 50000.0,
+                "net_insurer_exposure": 151131.0,
+            },
+            "emr_impact_projection": {
+                "baseline_emr": 1.00,
+                "projected_emr": 1.16,
+                "emr_delta": "+0.16",
+                "three_year_cumulative_premium_hike": 136800.0,
+            },
+        },
+        simulate_reporting_error=request.simulate_reporting_error,
+    )
+    saved_reports = save_generated_reports(reporting_out)
+    return {
+        "status": "success",
+        "reporting_output": reporting_out,
+        "saved_reports": saved_reports,
+    }
+
+
+@app.post("/orchestrate/milestone4")
+def orchestrate_milestone4_end_to_end(request: Milestone4OrchestrateRequest):
+    """
+    Execute the complete Milestone 4 End-to-End Multi-Agent Pipeline:
+    Site Inputs -> Site + Safety Agent -> Compliance Agent -> Insurance Agent -> Risk Aggregation + Reporting Agent.
+    """
+    result = run_milestone4_pipeline(
+        scenario=request.scenario,
+        zone_name=request.zone_name,
+        worker_id=request.worker_id,
+        time_at_risk_minutes=request.time_at_risk_minutes,
+        project_name=request.project_name,
+    )
+
+    # Persist all artifacts cleanly
+    try:
+        inc_id = result["incident_id"]
+        safety_out = result["processing"]["safety_agent"]
+        for alert in safety_out.get("generated_alerts", []):
+            try:
+                save_safety_alert(alert)
+            except Exception:
+                pass
+
+        comp_eval = result["processing"]["compliance_agent"]["evaluation"]
+        save_compliance_record(comp_eval)
+        save_audit_evidence_trail(comp_eval.get("audit_trail", []), incident_id=inc_id)
+        if comp_eval.get("violations"):
+            save_compliance_violations(
+                violations_list=comp_eval["violations"],
+                incident_id=inc_id,
+                zone_name=request.zone_name,
+                worker_id=request.worker_id,
+                time_at_risk_minutes=request.time_at_risk_minutes,
+                risk_escalation_factor=comp_eval.get("risk_escalation_factor", 1.25),
+            )
+
+        ins_out = result["processing"]["insurance_agent"]
+        exp = ins_out["exposure_report"]
+        claim = ins_out["claim_summary"]
+        claim_payload = {
+            **claim,
+            "loss_severity_score": exp["loss_severity_score"],
+            "severity_tier": exp["severity_tier"],
+            "workers_comp_reserve": exp["financial_breakdown"]["workers_comp_reserve"],
+            "cgl_third_party_reserve": exp["financial_breakdown"]["cgl_third_party_reserve"],
+            "statutory_osha_penalties": exp["financial_breakdown"]["statutory_osha_penalties"],
+            "legal_defense_reserve": exp["financial_breakdown"]["legal_defense_reserve"],
+            "contractor_deductible": exp["policy_layering"]["contractor_retained_loss"],
+            "net_insurer_exposure": exp["policy_layering"]["net_insurer_exposure"],
+            "projected_emr": exp["emr_impact_projection"]["projected_emr"],
+        }
+        save_insurance_claim(claim_payload, incident_id=inc_id, zone_name=request.zone_name)
+
+        rep_out = result["processing"]["reporting_agent"]
+        saved_reports = save_generated_reports(rep_out)
+        save_agent_decision_logs(result["output"]["decision_logs"])
+    except Exception as exc:
+        print(f"Warning: Milestone 4 persistence error: {exc}")
+        saved_reports = []
+
+    return {
+        "status": "success",
+        "orchestration_result": result,
+        "saved_reports": saved_reports,
+        "recent_reports": get_generated_reports(limit=15),
+        "recent_decision_logs": get_agent_decision_logs(limit=25),
+    }
+
+
+@app.get("/reports")
+def list_generated_reports(report_type: Optional[str] = None, limit: int = 30):
+    """Retrieve generated Daily, Executive, and Audit reports."""
+    reports = get_generated_reports(report_type=report_type, limit=limit)
+    return {"reports": reports, "count": len(reports)}
+
+
+@app.get("/reports/{report_id}")
+def get_single_report(report_id: str):
+    """Retrieve a single report by ID."""
+    report = get_generated_report_by_id(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail=f"Report '{report_id}' not found.")
+    return {"report": report}
+
+
+@app.get("/reports/{report_id}/export")
+def export_single_report(report_id: str, format: str = "md"):
+    """Export a report as Markdown (.md), JSON (.json), or CSV (.csv)."""
+    report = get_generated_report_by_id(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail=f"Report '{report_id}' not found.")
+    content, media_type, ext = export_report_content(report, fmt=format)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{report_id}.{ext}"',
+        },
+    )
+
+
+@app.post("/reports/{report_id}/escalate")
+def escalate_report(report_id: str, request: EscalationUpdateRequest):
+    """Trigger or update escalation status for a generated report."""
+    try:
+        updated = update_report_escalation_status(report_id=report_id, new_status=request.escalation_status)
+        return {"status": "success", "report": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/audit/decision-logs")
+def list_agent_decision_logs(run_id: Optional[str] = None, limit: int = 50):
+    """Retrieve multi-agent decision lineage logs."""
+    logs = get_agent_decision_logs(run_id=run_id, limit=limit)
+    return {"logs": logs, "count": len(logs)}
+
+
+@app.get("/governance/guardrails")
+def get_governance_and_limitations():
+    """Retrieve engineering responsible-use guardrails and known-limitations register."""
+    return {
+        "guardrails": RESPONSIBLE_USE_GUARDRAILS,
+        "known_limitations": KNOWN_LIMITATIONS_REGISTER,
     }
 
 

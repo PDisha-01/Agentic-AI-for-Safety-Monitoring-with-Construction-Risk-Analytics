@@ -13,8 +13,10 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 import uuid
+
+from langgraph.graph import END, START, StateGraph
 
 # =========================================================================
 # STANDARD COMMERCIAL CONSTRUCTION POLICY PARAMETERS & ASSUMPTIONS
@@ -66,6 +68,44 @@ class InsuranceAgent:
             "Zone D - Concrete Slab Cast Floor 6": 1.3,
         }
         zone_multiplier = zone_multipliers.get(zone_name, 1.4)
+
+        if not violations:
+            return {
+                "incident_id": incident_id,
+                "zone_name": zone_name,
+                "loss_severity_score": 10.0,
+                "severity_tier": "LOW INCIDENT",
+                "zone_multiplier": zone_multiplier,
+                "exposure_factors": {
+                    "worker_headcount": worker_headcount,
+                    "is_fall_hazard": False,
+                    "is_repeat_violation": False,
+                    "duration_hours": exposure_duration_hours,
+                },
+                "financial_breakdown": {
+                    "workers_comp_reserve": 0.0,
+                    "cgl_third_party_reserve": 0.0,
+                    "statutory_osha_penalties": 0.0,
+                    "legal_defense_reserve": 0.0,
+                    "stoppage_and_delay_losses": 0.0,
+                    "total_estimated_financial_exposure": 0.0,
+                },
+                "policy_layering": {
+                    "policy_number": self.policy["policy_number"],
+                    "carrier": self.policy["carrier_name"],
+                    "occurrence_limit": self.policy["cgl_occurrence_limit"],
+                    "deductible_sir": self.policy["per_occurrence_deductible"],
+                    "contractor_retained_loss": 0.0,
+                    "net_insurer_exposure": 0.0,
+                },
+                "emr_impact_projection": {
+                    "baseline_emr": self.policy["baseline_emr"],
+                    "projected_emr": self.policy["baseline_emr"],
+                    "emr_delta": "+0.00",
+                    "projected_annual_premium_increase": 0.0,
+                    "three_year_cumulative_premium_hike": 0.0,
+                },
+            }
 
         # 2. Base severity from violation criticalities
         critical_count = sum(1 for v in violations if v.get("severity") == "CRITICAL")
@@ -260,3 +300,197 @@ class InsuranceAgent:
             "evidence_count": len(compliance_eval.get("audit_trail", [])),
             "claim_dossier_markdown": dossier_text,
         }
+
+
+# =========================================================================
+# LANGGRAPH WORKFLOW FOR STANDALONE INSURANCE AGENT
+# =========================================================================
+
+class InsuranceAgentState(TypedDict, total=False):
+    incident_id: str
+    zone_name: str
+    worker_id: str
+    violations: List[Dict[str, Any]]
+    compliance_eval: Optional[Dict[str, Any]]
+    worker_headcount: int
+    is_fall_hazard: bool
+    is_repeat_violation: bool
+    exposure_duration_hours: float
+    incident_notes: Optional[str]
+    simulate_underwriting_error: bool
+    exposure_report: Dict[str, Any]
+    claim_summary: Dict[str, Any]
+    error_flag: bool
+    error_message: Optional[str]
+    agent_trace: List[str]
+
+
+def _node_model_exposure(state: InsuranceAgentState) -> Dict[str, Any]:
+    trace = list(state.get("agent_trace", []))
+    zone_name = state.get("zone_name", "Zone B - Perimeter Scaffolding")
+    incident_id = state.get("incident_id") or f"INC-{uuid.uuid4().hex[:8].upper()}"
+    violations = state.get("violations") or []
+
+    if state.get("simulate_underwriting_error"):
+        trace.append("Node 1 [model_actuarial_exposure]: [ANOMALY] Missing policy endorsement or actuarial rate feed timeout.")
+        return {
+            "incident_id": incident_id,
+            "error_flag": True,
+            "error_message": "Carrier underwriting feed unavailable; falling back to conservative statutory baseline.",
+            "agent_trace": trace,
+        }
+
+    trace.append(
+        f"Node 1 [model_actuarial_exposure]: Computing LSS, reserves, SIR layering, and EMR impact for {zone_name}."
+    )
+    agent = InsuranceAgent()
+    exposure = agent.calculate_exposure(
+        incident_id=incident_id,
+        zone_name=zone_name,
+        violations=violations,
+        worker_headcount=int(state.get("worker_headcount", 1)),
+        is_fall_hazard=bool(state.get("is_fall_hazard", False)),
+        is_repeat_violation=bool(state.get("is_repeat_violation", False)),
+        exposure_duration_hours=float(state.get("exposure_duration_hours", 1.5)),
+    )
+    trace.append(
+        f"Node 1: LSS={exposure['loss_severity_score']}/100 ({exposure['severity_tier']}) | Exposure=${exposure['financial_breakdown']['total_estimated_financial_exposure']:,.2f}."
+    )
+    return {
+        "incident_id": incident_id,
+        "exposure_report": exposure,
+        "error_flag": False,
+        "agent_trace": trace,
+    }
+
+
+def _route_insurance(state: InsuranceAgentState) -> str:
+    if state.get("error_flag"):
+        return "recover_underwriting_fallback"
+    return "generate_fnol_dossier"
+
+
+def _node_recover_underwriting_fallback(state: InsuranceAgentState) -> Dict[str, Any]:
+    trace = list(state.get("agent_trace", []))
+    trace.append("Node 2 [recover_underwriting_fallback]: Applying cached policy assumptions & conservative reserve ceiling.")
+    agent = InsuranceAgent()
+    exposure = agent.calculate_exposure(
+        incident_id=state["incident_id"],
+        zone_name=state.get("zone_name", "Zone B - Perimeter Scaffolding"),
+        violations=state.get("violations") or [{"severity": "HIGH", "statutory_penalty_estimate": 16131.0}],
+        worker_headcount=int(state.get("worker_headcount", 1)),
+        is_fall_hazard=bool(state.get("is_fall_hazard", False)),
+        is_repeat_violation=bool(state.get("is_repeat_violation", False)),
+        exposure_duration_hours=float(state.get("exposure_duration_hours", 1.5)),
+    )
+    return {
+        "exposure_report": exposure,
+        "agent_trace": trace,
+    }
+
+
+def _node_generate_fnol_dossier(state: InsuranceAgentState) -> Dict[str, Any]:
+    trace = list(state.get("agent_trace", []))
+    trace.append("Node 3 [generate_fnol_dossier]: Synthesizing First Notice of Loss (FNOL) claim-ready package.")
+    agent = InsuranceAgent()
+    compliance_eval = state.get("compliance_eval") or {
+        "zone_name": state.get("zone_name", "Zone B - Perimeter Scaffolding"),
+        "worker_id": state.get("worker_id", "Worker #3"),
+        "violations": state.get("violations") or [],
+        "audit_trail": [],
+    }
+    claim = agent.generate_claim_ready_summary(
+        incident_id=state["incident_id"],
+        compliance_eval=compliance_eval,
+        exposure_report=state["exposure_report"],
+        incident_notes=state.get("incident_notes"),
+    )
+    if state.get("error_flag"):
+        claim["claim_status"] = "FALLBACK_UNDERWRITING_DRAFT"
+    trace.append(f"Node 3: Generated claim {claim['claim_id']} ({claim['claim_status']}).")
+    return {
+        "claim_summary": claim,
+        "agent_trace": trace,
+    }
+
+
+_ins_builder = StateGraph(InsuranceAgentState)
+_ins_builder.add_node("model_actuarial_exposure", _node_model_exposure)
+_ins_builder.add_node("recover_underwriting_fallback", _node_recover_underwriting_fallback)
+_ins_builder.add_node("generate_fnol_dossier", _node_generate_fnol_dossier)
+
+_ins_builder.add_edge(START, "model_actuarial_exposure")
+_ins_builder.add_conditional_edges(
+    "model_actuarial_exposure",
+    _route_insurance,
+    {
+        "recover_underwriting_fallback": "recover_underwriting_fallback",
+        "generate_fnol_dossier": "generate_fnol_dossier",
+    },
+)
+_ins_builder.add_edge("recover_underwriting_fallback", "generate_fnol_dossier")
+_ins_builder.add_edge("generate_fnol_dossier", END)
+
+insurance_agent_graph = _ins_builder.compile()
+
+
+def run_insurance_agent(
+    zone_name: str = "Zone B - Perimeter Scaffolding",
+    violations: Optional[List[Dict[str, Any]]] = None,
+    compliance_eval: Optional[Dict[str, Any]] = None,
+    worker_id: str = "Worker #3",
+    worker_headcount: int = 1,
+    is_fall_hazard: bool = True,
+    is_repeat_violation: bool = False,
+    exposure_duration_hours: float = 1.5,
+    incident_id: Optional[str] = None,
+    incident_notes: Optional[str] = None,
+    simulate_underwriting_error: bool = False,
+) -> Dict[str, Any]:
+    """
+    Standalone LangGraph-orchestrated Insurance Agent execution interface.
+    """
+    inc_id = incident_id or f"INC-{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+    if violations is None:
+        violations = [
+            {
+                "title": "Head Protection & Impact Hard Hats",
+                "standard": "OSHA 29 CFR 1926.100(a)",
+                "iso_clause": "ISO 45001:2018 Cl. 8.1.2",
+                "severity": "CRITICAL",
+                "infraction_details": f"Missing mandatory HELMET in {zone_name}.",
+                "statutory_penalty_estimate": 16131.0,
+                "evidence_hash": "0" * 64,
+            }
+        ]
+
+    result = insurance_agent_graph.invoke(
+        {
+            "incident_id": inc_id,
+            "zone_name": zone_name,
+            "worker_id": worker_id,
+            "violations": violations,
+            "compliance_eval": compliance_eval,
+            "worker_headcount": worker_headcount,
+            "is_fall_hazard": is_fall_hazard,
+            "is_repeat_violation": is_repeat_violation,
+            "exposure_duration_hours": exposure_duration_hours,
+            "incident_notes": incident_notes,
+            "simulate_underwriting_error": simulate_underwriting_error,
+            "agent_trace": [],
+        }
+    )
+
+    return {
+        "agent_name": "Insurance Agent (LangGraph)",
+        "status": "fallback_recovered" if result.get("error_flag") else "completed",
+        "incident_id": inc_id,
+        "zone_name": zone_name,
+        "policy_assumptions": DEFAULT_POLICY_ASSUMPTIONS,
+        "exposure_report": result.get("exposure_report", {}),
+        "claim_summary": result.get("claim_summary", {}),
+        "error_flag": bool(result.get("error_flag", False)),
+        "error_message": result.get("error_message"),
+        "agent_trace": result.get("agent_trace", []),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }

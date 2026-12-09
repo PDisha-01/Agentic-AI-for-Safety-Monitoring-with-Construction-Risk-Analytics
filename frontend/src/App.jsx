@@ -62,6 +62,11 @@ import {
   Line,
 } from 'recharts'
 
+import SafetyAgentRunnerPanel from './components/SafetyAgentRunnerPanel'
+import ComplianceAgentStandalonePanel from './components/ComplianceAgentStandalonePanel'
+import InsuranceAgentWorkspace from './components/InsuranceAgentWorkspace'
+import ReportingCommandCenter from './components/ReportingCommandCenter'
+
 // Default Active Construction Sector Hazards for HazardHawk AI
 const DEFAULT_CONSTRUCTION_HAZARDS = [
   {
@@ -674,8 +679,20 @@ export default function App() {
       fetch('http://127.0.0.1:8000/compliance/inspect-image', { method: 'POST', body: formData })
         .then(res => res.json())
         .then(data => {
-          if (data && data.annotated_image && (data.annotated_image.startsWith('http') || data.annotated_image.startsWith('data:'))) {
-            setM3InspectResult(prev => prev ? { ...prev, annotated_image: data.annotated_image } : prev)
+          if (data && data.status === 'success') {
+            setM3InspectResult(prev => prev ? {
+              ...prev,
+              incident_id: data.incident_id || prev.incident_id,
+              annotated_image: data.annotated_image && (data.annotated_image.startsWith('http') || data.annotated_image.startsWith('data:')) ? data.annotated_image : prev.annotated_image,
+              stored_violations: (data.stored_violations && data.stored_violations.length > 0) ? data.stored_violations : prev.stored_violations,
+            } : prev)
+            if (data.stored_violations && data.stored_violations.length > 0) {
+              setM3ViolationRecords(prev => {
+                const seen = new Set(data.stored_violations.map(v => v.violation_id))
+                return [...data.stored_violations, ...prev.filter(v => !seen.has(v.violation_id))]
+              })
+              setM3ViolationSearchId(data.stored_violations[0].violation_id)
+            }
           }
         })
         .catch(() => {})
@@ -763,10 +780,11 @@ export default function App() {
 
   async function loadMilestone3Data() {
     try {
-      const [chkRes, trailRes, claimsRes] = await Promise.all([
+      const [chkRes, trailRes, claimsRes, vioRes] = await Promise.all([
         fetch('http://127.0.0.1:8000/compliance/checklist'),
         fetch('http://127.0.0.1:8000/compliance/audit-trail'),
         fetch('http://127.0.0.1:8000/claims'),
+        fetch('http://127.0.0.1:8000/compliance/violations?limit=25'),
       ])
       if (chkRes.ok) {
         const d = await chkRes.json()
@@ -781,6 +799,15 @@ export default function App() {
         if (d.claims && d.claims.length > 0) {
           setM3Claims(d.claims)
           setM3SelectedClaim(d.claims[0])
+        }
+      }
+      if (vioRes.ok) {
+        const d = await vioRes.json()
+        if (d.violations && d.violations.length > 0) {
+          setM3ViolationRecords((prev) => {
+            const seen = new Set(d.violations.map((v) => v.violation_id))
+            return [...d.violations, ...prev.filter((v) => !seen.has(v.violation_id))]
+          })
         }
       }
     } catch {
@@ -1239,11 +1266,12 @@ export default function App() {
           <nav aria-label="Primary Site Navigation" className="hidden lg:flex items-center gap-1.5 rounded-2xl border-2 border-slate-300 p-1.5 bg-slate-50">
             {[
               { id: 'overview', label: 'Operations Dashboard', icon: Activity },
-              { id: 'hazard_inspection', label: 'Vision Inspection', icon: Camera },
-              { id: 'site_agents', label: 'Safety Intelligence & Worker Protection', icon: Bot },
-              { id: 'compliance', label: 'Compliance & Regulations', icon: ShieldCheck },
-              { id: 'insurance', label: 'Insurance & Claims', icon: FileText },
-              { id: 'risk_scoring', label: 'Risk Scoring Matrix', icon: AlertTriangle },
+              { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
+              { id: 'site_agents', label: 'Safety Agent', icon: Bot },
+              { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },
+              { id: 'insurance', label: 'Insurance Agent', icon: FileText },
+              { id: 'reporting', label: 'Reporting & Risk Command', icon: Layers },
+              { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
             ].map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -1319,11 +1347,12 @@ export default function App() {
         <div className="mt-3 flex overflow-x-auto gap-1.5 pb-1 pt-1 border-t-2 border-slate-200 lg:hidden">
           {[
             { id: 'overview', label: 'Operations', icon: Activity },
-            { id: 'hazard_inspection', label: 'Vision Inspection', icon: Camera },
-            { id: 'site_agents', label: 'Safety Intelligence & Worker Protection', icon: Bot },
-            { id: 'compliance', label: 'Compliance & Regs', icon: ShieldCheck },
-            { id: 'insurance', label: 'Insurance & Claims', icon: FileText },
-            { id: 'risk_scoring', label: 'Risk Scoring', icon: AlertTriangle },
+            { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
+            { id: 'site_agents', label: 'Safety Agent', icon: Bot },
+            { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },
+            { id: 'insurance', label: 'Insurance Agent', icon: FileText },
+            { id: 'reporting', label: 'Reporting Command', icon: Layers },
+            { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -1409,7 +1438,13 @@ export default function App() {
                     onClick={() => setActiveTab('site_agents')}
                     className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-100 px-4 py-2 font-bold text-slate-800 transition shadow"
                   >
-                    <Bot size={14} /> Safety Intelligence Layer
+                    <Bot size={14} /> Safety Agent
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('reporting')}
+                    className="flex items-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 hover:bg-emerald-500 px-4 py-2 font-black text-white transition shadow"
+                  >
+                    <Layers size={14} /> Reporting &amp; Risk Command
                   </button>
                 </div>
               </div>
@@ -2164,6 +2199,12 @@ export default function App() {
                 </span>
               </div>
             </div>
+
+            {/* LIVE STANDALONE SAFETY AGENT RUNNER */}
+            <SafetyAgentRunnerPanel
+              onNewEvent={setEmittedPPEEvent}
+              onAlertsUpdated={setSafetyAlerts}
+            />
 
             {/* TOPIC 1: CREATE SAFETY AGENT AND PPE EVENT SCHEMA */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-6">
@@ -3269,293 +3310,46 @@ export default function App() {
                 </table>
               </div>
             </div>
-          </div>
-        )}{/* =========================================================================
-            TAB: MILESTONE 3 INSURANCE AGENT, EXPOSURE & CLAIM DOSSIERS
-            ========================================================================= */}
-        {activeTab === 'insurance' && (
-          <div className="space-y-8 animate-fade-in">
-            {/* Header Banner */}
-            <div className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-amber-500 px-3 py-0.5 text-xs font-black text-slate-950 uppercase tracking-wider border border-amber-600">
-                      MILESTONE 3: INSURANCE AGENT
-                    </span>
-                    <span className="rounded-full bg-slate-100 text-slate-800 px-3 py-0.5 text-xs font-bold border border-slate-300">
-                      Underwriting &amp; Claims
-                    </span>
-                  </div>
-                  <h1 className="mt-2 text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                    Actuarial Severity, Exposure Modeling &amp; Claim Documentation
-                  </h1>
-                  <p className="mt-1 text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed">
-                    Translating computer vision safety infractions into actuarial loss severity scores, commercial policy deductible allocations, and certified First Notice of Loss (FNOL) dossiers.
-                  </p>
-                </div>
 
-                {/* Scenario Selector Buttons */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => handleRunMilestone3Demo('standard_flagged')}
-                    disabled={m3DemoLoading}
-                    className="flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 transition border-2 border-amber-600 shadow disabled:opacity-50"
-                  >
-                    <Play size={13} />
-                    Scenario 1: Flagged to Claim
-                  </button>
-
-                  <button
-                    onClick={() => handleRunMilestone3Demo('error_recovery')}
-                    disabled={m3DemoLoading}
-                    className="flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs font-black text-white transition border-2 border-rose-700 shadow disabled:opacity-50"
-                  >
-                    <ShieldAlert size={13} />
-                    Scenario 2: Tamper &amp; Recovery
-                  </button>
-
-                  <button
-                    onClick={() => handleRunMilestone3Demo('sample_case')}
-                    disabled={m3DemoLoading}
-                    className="flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-3.5 py-2 text-xs font-black text-amber-400 transition border-2 border-slate-700 shadow disabled:opacity-50"
-                  >
-                    <Award size={13} />
-                    Scenario 3: Metro Tower Case
-                  </button>
-                </div>
-              </div>
-
-              {/* Actuarial Exposure KPI Row */}
-              <div className="mt-6 grid grid-cols-2 sm:grid-cols-5 gap-4 border-t-2 border-slate-200 pt-6">
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-                  <div className="text-slate-600 text-xs font-bold">Loss Severity Score</div>
-                  <div className="mt-2 text-2xl font-black text-rose-700">78.5 / 100</div>
-                  <div className="text-[11px] font-bold text-rose-600 uppercase">HIGH EXPOSURE TIER</div>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-                  <div className="text-slate-600 text-xs font-bold">Total Estimated Exposure</div>
-                  <div className="mt-2 text-2xl font-black text-slate-900">$342,500</div>
-                  <div className="text-[11px] font-semibold text-slate-500">Gross Probable Loss</div>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-                  <div className="text-slate-600 text-xs font-bold">Contractor Retention (SIR)</div>
-                  <div className="mt-2 text-2xl font-black text-amber-700">$50,000</div>
-                  <div className="text-[11px] font-semibold text-slate-500">Per-Occurrence Deductible</div>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-                  <div className="text-slate-600 text-xs font-bold">Net Insurer Indemnity</div>
-                  <div className="mt-2 text-2xl font-black text-emerald-700">$292,500</div>
-                  <div className="text-[11px] font-semibold text-slate-500">Primary Commercial Layer</div>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-                  <div className="text-slate-600 text-xs font-bold">Projected EMR Rating</div>
-                  <div className="mt-2 text-2xl font-black text-indigo-700">1.00 ➔ 1.27</div>
-                  <div className="text-[11px] font-semibold text-rose-600 font-bold">+27% Premium Surcharge</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Actuarial Reserves Breakdown Cards */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Financial Reserves Breakdown */}
-              <div className="rounded-3xl border-2 border-slate-300 bg-white p-6 shadow-md space-y-4">
-                <div className="flex items-center justify-between border-b-2 border-slate-200 pb-3">
-                  <h3 className="text-base font-black text-slate-900">
-                    Actuarial Financial Loss Reserves Allocation
-                  </h3>
-                  <span className="text-xs font-bold text-slate-500">Gross Total: $342,500</span>
-                </div>
-
-                <div className="space-y-3 text-xs">
-                  <div>
-                    <div className="flex justify-between font-bold text-slate-700 mb-1">
-                      <span>Workers' Comp Medical &amp; Indemnity Reserve (41.0%)</span>
-                      <span className="font-mono text-slate-900">$140,400.00</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full bg-rose-500 rounded-full" style={{ width: '41%' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between font-bold text-slate-700 mb-1">
-                      <span>Commercial General Liability (CGL Third-Party) (22.3%)</span>
-                      <span className="font-mono text-slate-900">$76,440.00</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full bg-amber-500 rounded-full" style={{ width: '22.3%' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between font-bold text-slate-700 mb-1">
-                      <span>Legal Defense &amp; Claims Investigation Reserve (20.5%)</span>
-                      <span className="font-mono text-slate-900">$70,325.00</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full bg-indigo-500 rounded-full" style={{ width: '20.5%' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between font-bold text-slate-700 mb-1">
-                      <span>Statutory OSHA Regulatory Penalties (12.9%)</span>
-                      <span className="font-mono text-slate-900">$44,102.00</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full bg-purple-500 rounded-full" style={{ width: '12.9%' }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between font-bold text-slate-700 mb-1">
-                      <span>Jobsite Delay &amp; Stoppage Cost Estimate (13.1%)</span>
-                      <span className="font-mono text-slate-900">$45,000.00</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full bg-slate-500 rounded-full" style={{ width: '13.1%' }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Commercial Policy Underwriting Assumptions */}
-              <div className="rounded-3xl border-2 border-slate-300 bg-white p-6 shadow-md space-y-4">
-                <div className="flex items-center justify-between border-b-2 border-slate-200 pb-3">
-                  <h3 className="text-base font-black text-slate-900">
-                    Commercial Policy Structure &amp; Assumptions
-                  </h3>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 border border-slate-300">
-                    POL-CGL-2026-984210
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <span className="text-[11px] font-bold text-slate-500">Named Insured</span>
-                    <p className="mt-0.5 font-bold text-slate-900">Apex Structural Constructors LLC</p>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <span className="text-[11px] font-bold text-slate-500">Underwriting Carrier</span>
-                    <p className="mt-0.5 font-bold text-slate-900">Travelers / Zurich Syndicate</p>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <span className="text-[11px] font-bold text-slate-500">CGL Occurrence Limit</span>
-                    <p className="mt-0.5 font-bold text-slate-900">$5,000,000.00</p>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <span className="text-[11px] font-bold text-slate-500">Contractor Deductible (SIR)</span>
-                    <p className="mt-0.5 font-bold text-amber-700">$50,000.00 / Occur</p>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <span className="text-[11px] font-bold text-slate-500">Statutory Workers' Comp</span>
-                    <p className="mt-0.5 font-bold text-slate-900">$1,000,000.00 Limit</p>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <span className="text-[11px] font-bold text-slate-500">3-Yr Projected Premium Hike</span>
-                    <p className="mt-0.5 font-bold text-rose-700">+$230,850.00 Total</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Claim-Ready First Notice of Loss (FNOL) Dossier Viewer */}
-            <div className="rounded-3xl border-2 border-slate-300 bg-white p-6 shadow-md space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-200 pb-4">
-                <div>
-                  <h2 className="text-lg font-black text-slate-900">
-                    Certified First Notice of Loss (FNOL) Incident Dossier
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Automated, claim-ready documentation package submitted to underwriter &amp; claims adjuster
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      const textToCopy = (m3SelectedClaim || m3Claims[0])?.claim_dossier_markdown || ''
-                      navigator.clipboard.writeText(textToCopy)
-                      setM3DossierCopied(true)
-                      setTimeout(() => setM3DossierCopied(false), 2000)
-                    }}
-                    className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 px-3.5 py-1.5 text-xs font-bold text-slate-800 transition shadow-sm"
-                  >
-                    {m3DossierCopied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <FileText size={13} />}
-                    {m3DossierCopied ? 'Copied to Clipboard!' : 'Copy Claim Dossier'}
-                  </button>
-
-                  <button
-                    onClick={() => window.print()}
-                    className="flex items-center gap-1.5 rounded-xl border-2 border-amber-600 bg-amber-500 hover:bg-amber-400 px-3.5 py-1.5 text-xs font-black text-slate-950 transition shadow"
-                  >
-                    Print / Export FNOL Packet
-                  </button>
-                </div>
-              </div>
-
-              {/* Dossier Content Viewer */}
-              <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-6 font-mono text-xs leading-relaxed text-slate-800 overflow-x-auto whitespace-pre-wrap max-h-96 overflow-y-auto">
-                {(m3SelectedClaim || m3Claims[0])?.claim_dossier_markdown}
-              </div>
-
-              {/* Historical Claims Table in SQLite */}
-              <div className="pt-4 border-t-2 border-slate-200">
-                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  Historical Insurance Claims Stored in Database
-                </h4>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-100 text-slate-700 font-bold text-[11px]">
-                        <th className="py-2 px-3">Claim ID</th>
-                        <th className="py-2 px-3">Incident Ref</th>
-                        <th className="py-2 px-3">Monitored Zone</th>
-                        <th className="py-2 px-3">Severity Score</th>
-                        <th className="py-2 px-3">Total Exposure</th>
-                        <th className="py-2 px-3">Net Insurer</th>
-                        <th className="py-2 px-3">Projected EMR</th>
-                        <th className="py-2 px-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {m3Claims.map((c) => (
-                        <tr
-                          key={c.claim_id}
-                          onClick={() => setM3SelectedClaim(c)}
-                          className="hover:bg-amber-50 cursor-pointer transition"
-                        >
-                          <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{c.claim_id}</td>
-                          <td className="py-2.5 px-3 font-mono text-slate-600">{c.incident_id}</td>
-                          <td className="py-2.5 px-3 text-slate-800">{c.zone_name}</td>
-                          <td className="py-2.5 px-3 font-bold text-rose-700">{c.loss_severity_score} / 100</td>
-                          <td className="py-2.5 px-3 font-bold text-slate-900">${c.total_estimated_financial_exposure?.toLocaleString()}</td>
-                          <td className="py-2.5 px-3 text-emerald-700 font-bold">${c.net_insurer_exposure?.toLocaleString()}</td>
-                          <td className="py-2.5 px-3 text-indigo-700 font-bold">{c.projected_emr}</td>
-                          <td className="py-2.5 px-3">
-                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 border border-emerald-300">
-                              {c.claim_status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            {/* STANDALONE COMPLIANCE AGENT EVALUATOR, CHECKLIST & SHA-256 AUDIT TRAIL */}
+            <ComplianceAgentStandalonePanel
+              checklist={m3Checklist}
+              auditTrail={m3AuditTrail}
+              onComplianceUpdated={({ auditTrail, violations, savedViolations }) => {
+                if (auditTrail && auditTrail.length > 0) setM3AuditTrail(auditTrail)
+                if (savedViolations && savedViolations.length > 0) {
+                  setM3ViolationRecords(prev => {
+                    const seen = new Set(savedViolations.map(v => v.violation_id))
+                    return [...savedViolations, ...prev.filter(v => !seen.has(v.violation_id))]
+                  })
+                  setM3ViolationSearchId(savedViolations[0].violation_id)
+                } else if (violations && violations.length > 0) {
+                  setM3ViolationRecords(prev => {
+                    const seen = new Set(violations.map(v => v.violation_id))
+                    return [...violations, ...prev.filter(v => !seen.has(v.violation_id))]
+                  })
+                }
+              }}
+            />
           </div>
         )}
+
+        {/* =========================================================================
+            TAB: AGENT 3 — INSURANCE AGENT, EXPOSURE & CLAIM DOSSIERS
+            ========================================================================= */}
+        {activeTab === 'insurance' && (
+          <InsuranceAgentWorkspace
+            claims={m3Claims}
+            selectedClaim={m3SelectedClaim}
+            onSelectClaim={setM3SelectedClaim}
+            onClaimsUpdated={setM3Claims}
+          />
+        )}
+
+        {/* =========================================================================
+            TAB: MILESTONE 4 — REPORTING AGENT & END-TO-END RISK COMMAND
+            ========================================================================= */}
+        {activeTab === 'reporting' && <ReportingCommandCenter />}
 
 
         {/* =========================================================================

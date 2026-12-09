@@ -4,7 +4,66 @@
 ---
 
 ## 📌 Project Overview
-HazardHawk AI is an AI-powered construction safety monitoring and risk analytics system designed to identify on-site safety hazards, monitor Personal Protective Equipment (PPE) compliance, dynamically calculate workplace risks, and deliver actionable decision support through an interactive React dashboard.
+HazardHawk AI / BuildSure is an AI-powered construction safety monitoring and risk analytics system designed to identify on-site safety hazards, monitor Personal Protective Equipment (PPE) compliance, audit statutory regulations, model actuarial insurance exposure, and synthesize executive, daily, and audit reports through a cleanly separated multi-agent LangGraph architecture and React command dashboard.
+
+---
+
+## 🏆 Milestone 4 — Completed: Reporting Intelligence, Risk Aggregation & End-to-End Orchestration
+
+Milestone 4 connects all specialist agents cleanly end-to-end while keeping every agent independently runnable and auditable:
+
+### ✨ Cleanly Separated Multi-Agent Architecture
+1. **Site Risk & Safety Agent (`src/site_risk_agent.py`, `src/safety_agent.py`)**
+   - LangGraph `StateGraph` workflows + **YOLO11n-Construction-PPE** computer vision.
+   - Preserves all PPE checks (`helmet`, `vest`, `boots`, `gloves`, `harness`), `PPEViolationEvent` schema, zone hazard multipliers, recurring risk patterns, live `SafetyAlert` lifecycle (`ACTIVE` $\to$ `ACKNOWLEDGED` $\to$ `RESOLVED`), and sensor outage recovery.
+   - Standalone API: `POST /agents/safety/run`, `POST /safety/inspect`, `POST /agents/run`.
+2. **Compliance Agent (`src/compliance_agent.py`)**
+   - LangGraph `StateGraph` + **OSHA 29 CFR 1926** & **ISO 45001:2018** statutory checklist.
+   - Preserves site photo PPE audit, compounding time-at-risk multiplier, persistent PPE violation storage with unique IDs (`VIO-...`), SHA-256 cryptographic check-to-evidence audit trail, and 5-step tamper recovery (`AUDIT_RECOVERY_COMPLETE`).
+   - Standalone API: `POST /agents/compliance/run`, `POST /compliance/inspect-image`, `GET /compliance/violations/{id}`.
+3. **Insurance Agent (`src/insurance_agent.py`)**
+   - LangGraph `StateGraph` + actuarial Loss Severity Score ($LSS \in [0, 100]$), Workers' Comp / CGL / OSHA / Legal / Stoppage reserves, $50k SIR policy layering, Experience Modification Rate (EMR) impact modeling, and First Notice of Loss (FNOL) claim dossiers.
+   - Standalone API: `POST /agents/insurance/run`, `GET /insurance/exposure`, `GET /claims`.
+4. **Risk Aggregation Engine & Reporting Agent (`src/risk_aggregation_engine.py`, `src/reporting_agent.py`, `src/milestone4_orchestrator.py`)**
+   - Combines Safety (35%), Compliance (35%), and Insurance (30%) vectors into an **explained composite risk estimate** with confidence bounds and escalation SLAs.
+   - Synthesizes **Daily Site Safety Report**, **Executive Risk Brief**, and **Audit & Data Lineage Report** with `.md`, `.json`, `.csv`, and Print/PDF exports, escalation tracking, and `agent_decision_logs`.
+   - APIs: `POST /orchestrate/milestone4`, `POST /agents/reporting/run`, `GET /reports`, `GET /reports/{id}/export`, `POST /reports/{id}/escalate`, `GET /audit/decision-logs`, `GET /governance/guardrails`.
+
+```text
+Site Inputs (CCTV • Photos • Logs • Inspections)
+       ↓
+[1] Site Risk + Safety Agent (LangGraph + YOLO11n PPE)
+       ↓
+[2] Compliance Agent (LangGraph + OSHA 1926 + SHA-256)
+       ↓
+[3] Insurance Agent (LangGraph + Actuarial + FNOL)
+       ↓
+[4] Risk Aggregation Engine + Reporting Agent (LangGraph)
+       ↓
+Dashboards • Escalations • Daily / Executive / Audit Reports • Decision Logs
+```
+
+---
+
+## ⚙️ Setup Instructions & Environment Variables
+1. Copy `.env.example` to `.env` and configure secrets/paths:
+   - `JWT_SECRET_KEY`: HMAC-SHA256 signing secret for JWT authentication
+   - `DATABASE_URL`: SQLAlchemy DB URL (defaults to `sqlite:///./data/site_risk.db`)
+   - `YOLO_CONFIG_DIR` / `MPLCONFIGDIR`: Local writable cache paths
+   - `API_HOST` / `API_PORT` / `VITE_API_BASE_URL`
+2. Run the Milestone 4 End-to-End Demo:
+   ```powershell
+   .\.venv\Scripts\python.exe demo_milestone4.py
+   ```
+3. Run Automated Test Suite:
+   ```powershell
+   .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+   ```
+4. Start Backend & Frontend:
+   - Backend: `.\.venv\Scripts\uvicorn.exe backend.main:app --reload --port 8000`
+   - Frontend: `cd frontend; npm run dev`
+
+See [Milestone_4_Report.md](reports/Milestone_4_Report.md) for architecture diagrams, data contracts, responsible-use guardrails, and the **Known-Limitations Register**.
 
 ---
 
