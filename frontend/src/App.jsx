@@ -68,6 +68,7 @@ import ComplianceAgentStandalonePanel from './components/ComplianceAgentStandalo
 import InsuranceAgentWorkspace from './components/InsuranceAgentWorkspace'
 import ReportingCommandCenter from './components/ReportingCommandCenter'
 import RiskHeatMapPanel from './components/RiskHeatMapPanel'
+import AdminDashboard from './components/AdminDashboard'
 
 // Default Active Construction Sector Hazards for HazardHawk AI
 const DEFAULT_CONSTRUCTION_HAZARDS = [
@@ -201,14 +202,23 @@ const WEEKLY_SITE_TRENDS = [
 ]
 
 export default function App() {
-  // Navigation state (Clean tabs)
-  const [activeTab, setActiveTab] = useState('overview')
-
   // Authentication State
   const [token, setToken] = useState(() => localStorage.getItem('hazardhawk_token') || '')
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('hazardhawk_user')
     return saved ? JSON.parse(saved) : null
+  })
+
+  // Role-aware initial tab: Admin -> 'admin', Worker -> 'profile'
+  const [activeTab, setActiveTab] = useState(() => {
+    const saved = localStorage.getItem('hazardhawk_user')
+    if (!saved) return 'overview'
+    try {
+      const parsed = JSON.parse(saved)
+      return parsed?.is_admin ? 'admin' : 'profile'
+    } catch {
+      return 'profile'
+    }
   })
   const [showAuthModal, setShowAuthModal] = useState(false)
   const [authMode, setAuthMode] = useState('login') // 'login' or 'register'
@@ -273,6 +283,12 @@ export default function App() {
   const [hazardSearch, setHazardSearch] = useState('')
 
   // Worker Profile & Daily Report Submission State
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [editMobile, setEditMobile] = useState('')
+  const [editBloodGroup, setEditBloodGroup] = useState('')
+  const [editShift, setEditShift] = useState('')
+  const [editDesignation, setEditDesignation] = useState('')
+  const [profileSaveMsg, setProfileSaveMsg] = useState('')
   const [profileReportType, setProfileReportType] = useState('Daily Shift Safety Clearance')
   const [profileReportSector, setProfileReportSector] = useState('Zone B — Perimeter Scaffolding (Level 7)')
   const [profileReportNotes, setProfileReportNotes] = useState('')
@@ -903,7 +919,7 @@ export default function App() {
     localStorage.setItem('hazardhawk_theme', 'light')
   }, [])
 
-  // Sync Auth to localStorage
+  // Sync Auth to localStorage & verify JWT session + load own worker reports
   useEffect(() => {
     if (token) {
       localStorage.setItem('hazardhawk_token', token)
@@ -916,6 +932,54 @@ export default function App() {
       localStorage.removeItem('hazardhawk_user')
     }
   }, [token, user])
+
+  async function loadMyWorkerReports(activeToken) {
+    const jwtToken = activeToken || token
+    if (!jwtToken) return
+    try {
+      const res = await fetch(`${API_BASE}/worker-reports`, {
+        headers: { Authorization: `Bearer ${jwtToken}` },
+      })
+      if (res.ok) {
+        const data = await res.json()
+        setSubmittedReports(data.reports || [])
+      }
+    } catch {
+      // keep state if unreachable
+    }
+  }
+
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    async function verifyJwtSession() {
+      try {
+        const res = await fetch(`${API_BASE}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (!res.ok) {
+          if (!cancelled) {
+            setToken('')
+            setUser(null)
+          }
+          return
+        }
+        const data = await res.json()
+        if (!cancelled && data.user) {
+          setUser(data.user)
+          setActiveTab((prev) => {
+            if (data.user.is_admin) return prev === 'profile' || prev === 'overview' ? 'admin' : prev
+            return 'profile'
+          })
+          loadMyWorkerReports(token)
+        }
+      } catch {
+        // backend may still be starting
+      }
+    }
+    verifyJwtSession()
+    return () => { cancelled = true }
+  }, [token])
 
   // Fetch SQLite Inspection History
   async function loadPastAssessments() {
@@ -1112,7 +1176,7 @@ export default function App() {
     }
   }
 
-  // Authentication: Sign In
+  // Authentication: Sign In (Real JWT Verification)
   async function handleLogin(e) {
     e.preventDefault()
     setAuthLoading(true)
@@ -1124,37 +1188,21 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Authentication failed.')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.detail || 'Invalid email or password.')
       setToken(data.access_token)
       setUser(data.user)
       setShowAuthModal(false)
-      setActiveTab('profile')
-    } catch {
-      const demoWorker = {
-        id: 1,
-        email: loginEmail,
-        full_name: loginEmail.includes('admin') ? 'Disha Mallick' : 'Rajeev Sharma',
-        role: loginEmail.includes('admin') ? 'Lead Safety Officer' : 'Steel Rigger & Scaffolder',
-        dob: '1994-08-15',
-        age: 30,
-        blood_group: 'O+',
-        mobile_no: '+91 98765 43210',
-        designation: loginEmail.includes('admin') ? 'Lead Safety Officer' : 'Steel Rigger & Scaffolder',
-        shift: 'Morning Shift (07:00 AM - 03:30 PM)',
-        timetable: '07:00 AM Toolbox briefing | 07:30 AM Safety Harness Check | 12:30 PM Lunch | 15:00 PM Shift Log',
-        assigned_sector: 'Zone B — Perimeter Scaffolding (Level 7)',
-      }
-      setToken('demo-jwt-token-active')
-      setUser(demoWorker)
-      setShowAuthModal(false)
-      setActiveTab('profile')
+      setActiveTab(data.user?.is_admin ? 'admin' : 'profile')
+      loadMyWorkerReports(data.access_token)
+    } catch (err) {
+      setAuthError(err.message || 'Sign in failed. Ensure backend API is running.')
     } finally {
       setAuthLoading(false)
     }
   }
 
-  // Authentication: Register New Worker Account
+  // Authentication: Register New Worker Account (Always Worker role with JWT)
   async function handleRegister(e) {
     e.preventDefault()
     if (!regFullName || !regEmail || !regPassword) {
@@ -1186,34 +1234,18 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.detail || 'Registration failed.')
       setToken(data.access_token)
       setUser(data.user)
-      setAuthSuccess('Account created successfully! Welcome to HazardHawk AI.')
+      setAuthSuccess('Worker account created! Signed in with JWT.')
       setTimeout(() => {
         setShowAuthModal(false)
         setActiveTab('profile')
-      }, 700)
-    } catch {
-      const newUser = {
-        id: Date.now(),
-        email: regEmail,
-        full_name: regFullName,
-        role: 'Worker',
-        designation: regDesignation,
-        dob: regDob,
-        age: Number(regAge) || 30,
-        blood_group: regBloodGroup,
-        mobile_no: regMobileNo,
-        shift: regShift,
-        assigned_sector: regAssignedSector,
-        timetable: '07:00 AM Toolbox briefing | 07:30 AM Gear Check | 12:30 PM Lunch | 15:00 PM Daily Report',
-      }
-      setToken('demo-jwt-token-registered')
-      setUser(newUser)
-      setShowAuthModal(false)
-      setActiveTab('profile')
+        loadMyWorkerReports(data.access_token)
+      }, 400)
+    } catch (err) {
+      setAuthError(err.message || 'Registration failed. Ensure backend API is running.')
     } finally {
       setAuthLoading(false)
     }
@@ -1222,22 +1254,51 @@ export default function App() {
   function handleLogout() {
     setToken('')
     setUser(null)
+    setSubmittedReports([])
     setActiveTab('overview')
   }
 
-  // Submit Worker Safety Report from Profile
+  async function handleSaveOwnProfile(e) {
+    e.preventDefault()
+    setProfileSaveMsg('')
+    try {
+      const res = await fetch(`${API_BASE}/users/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          mobile_no: editMobile || user?.mobile_no,
+          blood_group: editBloodGroup || user?.blood_group,
+          shift: editShift || user?.shift,
+          designation: editDesignation || user?.designation,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.detail || 'Update failed')
+      setUser(data.user)
+      setEditingProfile(false)
+      setProfileSaveMsg('Your profile has been updated.')
+      setTimeout(() => setProfileSaveMsg(''), 3000)
+    } catch (err) {
+      setProfileSaveMsg(`Update failed: ${err.message}`)
+    }
+  }
+
+  // Submit Worker Safety Report from Profile (JWT-authenticated)
   async function handleSubmitProfileReport(e) {
     e.preventDefault()
     if (!profileReportNotes) return
 
     setIsSubmittingProfileReport(true)
     const reportData = {
-      worker_name: user?.full_name || 'Rajeev Sharma',
-      worker_email: user?.email || 'worker.rajeev@hazardhawk.ai',
+      worker_name: user?.full_name || 'Worker',
+      worker_email: user?.email || '',
       sector: profileReportSector,
       report_type: profileReportType,
       notes: profileReportNotes,
-      designation: user?.designation || user?.role || 'Steel Rigger',
+      designation: user?.designation || user?.role || 'Field Worker',
       shift: user?.shift || 'Morning Shift',
       severity: profileReportSeverity,
     }
@@ -1245,28 +1306,26 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/worker-reports`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify(reportData),
       })
       if (res.ok) {
         const data = await res.json()
         setSubmittedReports((prev) => [data.report, ...prev])
+        setProfileReportNotes('')
+        setWorkerReportSuccessMsg('Safety report submitted successfully to Admin!')
+        setTimeout(() => setWorkerReportSuccessMsg(''), 4000)
       } else {
-        throw new Error('API failed')
+        const err = await res.json().catch(() => ({}))
+        setWorkerReportSuccessMsg(err.detail || 'Failed to submit report.')
       }
-    } catch {
-      const localReport = {
-        id: Math.floor(100 + Math.random() * 900),
-        ...reportData,
-        status: 'SUBMITTED',
-        created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
-      }
-      setSubmittedReports((prev) => [localReport, ...prev])
+    } catch (err) {
+      setWorkerReportSuccessMsg(`Network error: ${err.message}`)
     } finally {
       setIsSubmittingProfileReport(false)
-      setProfileReportNotes('')
-      setWorkerReportSuccessMsg('Safety report successfully submitted to site supervisor!')
-      setTimeout(() => setWorkerReportSuccessMsg(''), 4000)
     }
   }
 
@@ -1310,42 +1369,51 @@ export default function App() {
             </span>
           </div>
 
-          {/* Navigation Tabs (Light theme with construction borders) */}
+          {/* Navigation Tabs (Role-Based: Admin gets whole project + Admin Dashboard; Workers get only self-profile) */}
           <nav aria-label="Primary Site Navigation" className="hidden lg:flex items-center gap-1.5 rounded-2xl border-2 border-slate-300 p-1.5 bg-slate-50">
-            {[
-              { id: 'overview', label: 'Operations Dashboard', icon: Activity },
-              { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
-              { id: 'site_agents', label: 'Safety Agent', icon: Bot },
-              { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },
-              { id: 'insurance', label: 'Insurance Agent', icon: FileText },
-              { id: 'reporting', label: 'Risk & Reports', icon: Layers },
-              { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
-            ].map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => setActiveTab(id)}
-                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeTab === id
-                    ? 'bg-amber-500 text-slate-950 shadow-md font-black border-2 border-amber-600'
-                    : 'text-slate-700 hover:text-amber-800 hover:bg-amber-100/60 border border-transparent'
-                }`}
-              >
-                <Icon size={14} />
-                {label}
-              </button>
-            ))}
+            {!user && (
+              <span className="px-3 py-1.5 text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                <Lock size={13} className="text-amber-600" /> Sign in with JWT to access your workspace
+              </span>
+            )}
+
+            {user?.is_admin && (
+              [
+                { id: 'admin', label: 'Admin Dashboard', icon: ShieldAlert },
+                { id: 'overview', label: 'Operations', icon: Activity },
+                { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
+                { id: 'site_agents', label: 'Safety Agent', icon: Bot },
+                { id: 'compliance', label: 'Compliance', icon: ShieldCheck },
+                { id: 'insurance', label: 'Insurance', icon: FileText },
+                { id: 'reporting', label: 'Risk & Reports', icon: Layers },
+                { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
+              ].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id)}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                    activeTab === id
+                      ? 'bg-amber-500 text-slate-950 shadow-md font-black border-2 border-amber-600'
+                      : 'text-slate-700 hover:text-amber-800 hover:bg-amber-100/60 border border-transparent'
+                  }`}
+                >
+                  <Icon size={14} />
+                  {label}
+                </button>
+              ))
+            )}
 
             {user && (
               <button
                 onClick={() => setActiveTab('profile')}
-                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeTab === 'profile'
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                  activeTab === 'profile' || !user.is_admin
                     ? 'bg-amber-500 text-slate-950 shadow-md font-black border-2 border-amber-600'
                     : 'text-slate-700 hover:text-amber-800 hover:bg-amber-100/60 border border-transparent'
                 }`}
               >
                 <UserIcon size={14} />
-                Profile
+                {user.is_admin ? 'My Profile' : 'My Profile & Reports'}
               </button>
             )}
           </nav>
@@ -1392,49 +1460,136 @@ export default function App() {
         </div>
 
         {/* Secondary Navigation Row for Smaller Screens */}
-        <div className="mt-3 flex overflow-x-auto gap-1.5 pb-1 pt-1 border-t-2 border-slate-200 lg:hidden">
-          {[
-            { id: 'overview', label: 'Operations', icon: Activity },
-            { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
-            { id: 'site_agents', label: 'Safety Agent', icon: Bot },
-            { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },
-            { id: 'insurance', label: 'Insurance Agent', icon: FileText },
-            { id: 'reporting', label: 'Risk & Reports', icon: Layers },
-            { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => setActiveTab(id)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
-                activeTab === id ? 'bg-amber-500 text-slate-950 font-black border-2 border-amber-600' : 'text-slate-700 bg-white border-2 border-slate-300'
-              }`}
-            >
-              <Icon size={13} />
-              {label}
-            </button>
-          ))}
-          {user && (
+        {user && (
+          <div className="mt-3 flex overflow-x-auto gap-1.5 pb-1 pt-1 border-t-2 border-slate-200 lg:hidden">
+            {user.is_admin &&
+              [
+                { id: 'admin', label: 'Admin Dashboard', icon: ShieldAlert },
+                { id: 'overview', label: 'Operations', icon: Activity },
+                { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
+                { id: 'site_agents', label: 'Safety Agent', icon: Bot },
+                { id: 'compliance', label: 'Compliance', icon: ShieldCheck },
+                { id: 'insurance', label: 'Insurance', icon: FileText },
+                { id: 'reporting', label: 'Risk & Reports', icon: Layers },
+                { id: 'risk_scoring', label: 'Risk Matrix', icon: AlertTriangle },
+              ].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    activeTab === id ? 'bg-amber-500 text-slate-950 font-black border-2 border-amber-600' : 'text-slate-700 bg-white border-2 border-slate-300'
+                  }`}
+                >
+                  <Icon size={13} />
+                  {label}
+                </button>
+              ))}
             <button
               onClick={() => setActiveTab('profile')}
               className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
-                activeTab === 'profile' ? 'bg-amber-500 text-slate-950 font-black border-2 border-amber-600' : 'text-slate-700 bg-white border-2 border-slate-300'
+                activeTab === 'profile' || !user.is_admin ? 'bg-amber-500 text-slate-950 font-black border-2 border-amber-600' : 'text-slate-700 bg-white border-2 border-slate-300'
               }`}
             >
               <UserIcon size={13} />
-              Profile
+              {user.is_admin ? 'My Profile' : 'My Profile & Reports'}
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </header>
 
       {/* =========================================================================
-          MAIN WORKSPACE CONTENT CONTAINER (LIGHT THEME)
+          MAIN WORKSPACE CONTENT CONTAINER (JWT ROLE-GATED)
           ========================================================================= */}
       <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-8">
         {/* =========================================================================
-            TAB 1: SITE OPERATIONS DASHBOARD (LIGHT THEME WITH CONSTRUCTION BORDERS)
+            UNAUTHENTICATED GATE: REQUIRE JWT SIGN-IN
             ========================================================================= */}
-        {activeTab === 'overview' && (
+        {!user && (
+          <section className="mx-auto max-w-2xl rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-8 shadow-xl space-y-6 animate-fade-in">
+            <div className="text-center space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 border border-amber-300 px-3 py-1 text-xs font-black text-amber-900">
+                <Lock size={13} /> JWT Role-Based Access Control
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
+                Sign In to HazardHawk AI
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+                Administrators access the full project command dashboard, all AI agents, and user management. Workers authenticate with JWT to access their own profile, schedule, and safety reports.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="rounded-2xl border-2 border-slate-900 bg-slate-900 text-white p-5 space-y-3">
+                <span className="rounded-full bg-amber-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                  ADMIN ACCESS
+                </span>
+                <h3 className="text-base font-black">Admin Dashboard (Whole Project)</h3>
+                <p className="text-slate-300">
+                  Full project governance, user management, worker report approvals, Vision/Safety/Compliance/Insurance agents, Risk Heat Map &amp; Reports.
+                </p>
+                <button
+                  onClick={() => {
+                    setAuthMode('login')
+                    setLoginEmail('admin@hazardhawk.ai')
+                    setLoginPassword('Admin@123')
+                    setShowAuthModal(true)
+                  }}
+                  className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2.5 transition"
+                >
+                  Sign In as Admin
+                </button>
+              </div>
+
+              <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-5 space-y-3">
+                <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                  WORKER SELF-SERVICE
+                </span>
+                <h3 className="text-base font-black text-slate-900">Worker Portal (Self Only)</h3>
+                <p className="text-slate-600">
+                  View your personal profile, emergency info, shift timetable, assigned sector, and submit or track your own daily safety reports.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => {
+                      setAuthMode('login')
+                      setLoginEmail('worker.rajeev@hazardhawk.ai')
+                      setLoginPassword('Worker@123')
+                      setShowAuthModal(true)
+                    }}
+                    className="flex-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black py-2.5 transition"
+                  >
+                    Worker Sign In
+                  </button>
+                  <button
+                    onClick={() => {
+                      setAuthMode('register')
+                      setShowAuthModal(true)
+                    }}
+                    className="rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-bold px-3 py-2.5 transition"
+                  >
+                    Register
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* =========================================================================
+            ADMIN-ONLY DASHBOARD (SEPARATE WHOLE-PROJECT CONTROL)
+            ========================================================================= */}
+        {user?.is_admin && activeTab === 'admin' && (
+          <AdminDashboard
+            token={token}
+            currentUser={user}
+            onNavigateTab={setActiveTab}
+          />
+        )}
+
+        {/* =========================================================================
+            TAB 1: SITE OPERATIONS DASHBOARD (ADMIN WHOLE-PROJECT ACCESS)
+            ========================================================================= */}
+        {user?.is_admin && activeTab === 'overview' && (
           <div className="space-y-8 animate-fade-in">
             {/* Real Construction Site Hero Banner with Construction Border Strip */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white overflow-hidden shadow-lg">
@@ -1771,7 +1926,7 @@ export default function App() {
         {/* =========================================================================
             TAB 2: VISION INSPECTION (LIGHT THEME WITH CONSTRUCTION BORDERS)
             ========================================================================= */}
-        {activeTab === 'hazard_inspection' && (
+        {user?.is_admin && activeTab === 'hazard_inspection' && (
           <div className="space-y-8 animate-fade-in">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-5">
@@ -2227,7 +2382,7 @@ export default function App() {
         {/* =========================================================================
             TAB 3: SAFETY INTELLIGENCE & WORKER PROTECTION (EXACTLY 4 DELIVERABLES)
             ========================================================================= */}
-        {activeTab === 'site_agents' && (
+        {user?.is_admin && activeTab === 'site_agents' && (
           <div className="space-y-8 animate-fade-in">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-5">
@@ -2648,7 +2803,7 @@ export default function App() {
         {/* =========================================================================
             TAB 4: RISK SCORING MATRIX (LIGHT THEME WITH CONSTRUCTION BORDERS)
             ========================================================================= */}
-        {activeTab === 'risk_scoring' && (
+        {user?.is_admin && activeTab === 'risk_scoring' && (
           <div className="space-y-8 animate-fade-in">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-5">
               <div>
@@ -2810,7 +2965,7 @@ export default function App() {
                 {/* =========================================================================
             TAB: COMPLIANCE AGENT: CONSTRUCTION SITE PHOTO AUDIT & VIOLATION LEDGER
             ========================================================================= */}
-        {activeTab === 'compliance' && (
+        {user?.is_admin && activeTab === 'compliance' && (
           <div className="space-y-8 animate-fade-in">
             {/* Header Banner */}
             <div className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md">
@@ -3396,7 +3551,7 @@ export default function App() {
         {/* =========================================================================
             TAB: AGENT 3 — INSURANCE AGENT, EXPOSURE & CLAIM DOSSIERS
             ========================================================================= */}
-        {activeTab === 'insurance' && (
+        {user?.is_admin && activeTab === 'insurance' && (
           <InsuranceAgentWorkspace
             claims={m3Claims}
             selectedClaim={m3SelectedClaim}
@@ -3408,13 +3563,13 @@ export default function App() {
         {/* =========================================================================
             TAB: RISK SUMMARY & REPORTS
             ========================================================================= */}
-        {activeTab === 'reporting' && <ReportingCommandCenter />}
+        {user?.is_admin && activeTab === 'reporting' && <ReportingCommandCenter />}
 
 
         {/* =========================================================================
             TAB 5: WORKER PERSONAL PROFILE & REPORT SUBMISSION (LIGHT THEME)
             ========================================================================= */}
-        {activeTab === 'profile' && (
+        {user && (activeTab === 'profile' || !user.is_admin) && (
           <div className="space-y-8 animate-fade-in">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-5">
               <div>
@@ -3429,6 +3584,18 @@ export default function App() {
 
               <div className="flex items-center gap-2">
                 <button
+                  onClick={() => {
+                    setEditMobile(user?.mobile_no || '+91 98765 43210')
+                    setEditBloodGroup(user?.blood_group || 'O+')
+                    setEditShift(user?.shift || 'Morning Shift (07:00 AM - 03:30 PM)')
+                    setEditDesignation(user?.designation || user?.role || '')
+                    setEditingProfile((v) => !v)
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl border-2 border-amber-500 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 transition shadow-sm"
+                >
+                  <Wrench size={14} /> {editingProfile ? 'Cancel Edit' : 'Edit My Profile'}
+                </button>
+                <button
                   onClick={() => setShowAuthModal(true)}
                   className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 transition shadow-sm"
                 >
@@ -3442,6 +3609,64 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {profileSaveMsg && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">
+                {profileSaveMsg}
+              </div>
+            )}
+
+            {editingProfile && (
+              <form onSubmit={handleSaveOwnProfile} className="rounded-2xl border-2 border-amber-400 bg-amber-50/40 p-5 grid gap-3 sm:grid-cols-4 text-xs">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Designation</label>
+                  <input
+                    type="text"
+                    value={editDesignation}
+                    onChange={(e) => setEditDesignation(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Mobile Number</label>
+                  <input
+                    type="text"
+                    value={editMobile}
+                    onChange={(e) => setEditMobile(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Blood Group</label>
+                  <select
+                    value={editBloodGroup}
+                    onChange={(e) => setEditBloodGroup(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                  >
+                    {['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'].map((bg) => (
+                      <option key={bg} value={bg}>{bg}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Shift</label>
+                  <select
+                    value={editShift}
+                    onChange={(e) => setEditShift(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                  >
+                    <option value="Morning Shift (07:00 AM - 03:30 PM)">Morning Shift (07:00 AM - 03:30 PM)</option>
+                    <option value="Afternoon Shift (03:30 PM - 11:30 PM)">Afternoon Shift (03:30 PM - 11:30 PM)</option>
+                    <option value="Night Shift (11:30 PM - 07:00 AM)">Night Shift (11:30 PM - 07:00 AM)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-4 flex justify-end">
+                  <button type="submit" className="rounded-xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-600 px-5 py-2 font-black text-slate-950">
+                    Save Profile Changes
+                  </button>
+                </div>
+              </form>
+            )}
 
             {/* Profile Overview Card with Construction Border */}
             <div className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-6">
@@ -3705,56 +3930,71 @@ export default function App() {
               </div>
             </div>
 
-            {/* Column 2: Navigation Shortcuts */}
+            {/* Column 2: Navigation Shortcuts (Role-Scoped) */}
             <div className="space-y-3 text-xs">
               <h4 className="font-black text-sm uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
                 <Activity size={15} className="text-amber-600" /> System Modules
               </h4>
               <ul className="space-y-2">
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveTab('overview')
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
-                  >
-                    Operations Dashboard
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveTab('hazard_inspection')
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
-                  >
-                    Vision Inspection &amp; Audit History
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveTab('site_agents')
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
-                  >
-                    Safety Intelligence &amp; Worker Protection
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => {
-                      setActiveTab('risk_scoring')
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
-                  >
-                    Risk Scoring Matrix
-                  </button>
-                </li>
+                {user?.is_admin && (
+                  <>
+                    <li>
+                      <button
+                        onClick={() => {
+                          setActiveTab('admin')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        Admin Dashboard
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        onClick={() => {
+                          setActiveTab('overview')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        Operations Dashboard
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        onClick={() => {
+                          setActiveTab('hazard_inspection')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        Vision Inspection &amp; Audit History
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        onClick={() => {
+                          setActiveTab('site_agents')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        Safety Intelligence &amp; Worker Protection
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        onClick={() => {
+                          setActiveTab('risk_scoring')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        Risk Scoring Matrix &amp; Heat Map
+                      </button>
+                    </li>
+                  </>
+                )}
                 <li>
                   <button
                     onClick={() => {
@@ -3768,7 +4008,7 @@ export default function App() {
                     }}
                     className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
                   >
-                    {user ? 'Worker Safety Profile' : 'Jobsite Worker Login'}
+                    {user ? 'My Profile & Reports' : 'Jobsite JWT Login'}
                   </button>
                 </li>
               </ul>
@@ -3954,8 +4194,8 @@ export default function App() {
                       }}
                       className="rounded-lg border-2 border-slate-300 bg-slate-50 p-2 text-left hover:border-amber-500 transition"
                     >
-                      <p className="font-bold text-slate-900">Officer Disha</p>
-                      <p className="text-[10px] text-slate-500">Lead Safety</p>
+                      <p className="font-bold text-slate-900">Admin (Disha)</p>
+                      <p className="text-[10px] text-slate-500">Full Project Admin</p>
                     </button>
                   </div>
                 </div>

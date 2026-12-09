@@ -20,6 +20,13 @@ ACCESS_TOKEN_EXPIRE_HOURS = 24
 
 security = HTTPBearer(auto_error=False)
 
+ADMIN_ROLES = {"admin", "safety officer", "system admin", "administrator"}
+
+
+def is_admin_role(role: Optional[str]) -> bool:
+    """Return True when the user's role grants full project admin privileges."""
+    return (role or "").strip().lower() in ADMIN_ROLES
+
 
 def hash_password(password: str) -> str:
     """Hash password using PBKDF2-HMAC-SHA256 with cryptographically secure random salt."""
@@ -88,6 +95,7 @@ def get_current_user(
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
+            "is_admin": is_admin_role(user.role),
             "dob": getattr(user, "dob", "") or "1994-08-15",
             "age": getattr(user, "age", 30) or 30,
             "blood_group": getattr(user, "blood_group", "") or "O+",
@@ -109,5 +117,17 @@ def require_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required. Please provide a valid Bearer JWT token.",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    return current_user
+
+
+def require_admin_user(
+    current_user: dict = Depends(require_current_user),
+) -> dict:
+    """Enforce Admin role requirement for whole-project management endpoints."""
+    if not current_user.get("is_admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required. Workers can only access their own profile and reports.",
         )
     return current_user

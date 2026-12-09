@@ -3,7 +3,7 @@ import json
 import uuid
 from sqlalchemy import select, text
 
-from backend.auth import hash_password, verify_password
+from backend.auth import hash_password, is_admin_role, verify_password
 from backend.database import Base, SessionLocal, engine
 from backend.models import (
     AgentDecisionLogRecord,
@@ -330,6 +330,7 @@ def register_user(
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
+            "is_admin": is_admin_role(user.role),
             "dob": user.dob or "1994-08-15",
             "age": user.age or 30,
             "blood_group": user.blood_group or "O+",
@@ -355,6 +356,7 @@ def authenticate_user(email: str, password: str) -> dict:
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
+            "is_admin": is_admin_role(user.role),
             "dob": getattr(user, "dob", "") or "1994-08-15",
             "age": getattr(user, "age", 30) or 30,
             "blood_group": getattr(user, "blood_group", "") or "O+",
@@ -401,6 +403,7 @@ def update_user_profile(email: str, profile_data: dict) -> dict:
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
+            "is_admin": is_admin_role(user.role),
             "dob": user.dob,
             "age": user.age,
             "blood_group": user.blood_group,
@@ -1464,6 +1467,139 @@ def compute_zone_risk_heatmap(project_id: str = "PROJ-ALPHA-4") -> dict:
         "zone_summary": zone_summary,
         "events": events[:50],
         "total_events": len(events),
+    }
+
+
+# =========================================================================
+# Admin Whole-Project Management Services (RBAC-Protected)
+# =========================================================================
+
+def _serialize_user(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": user.role,
+        "is_admin": is_admin_role(user.role),
+        "dob": getattr(user, "dob", "") or "1994-08-15",
+        "age": getattr(user, "age", 30) or 30,
+        "blood_group": getattr(user, "blood_group", "") or "O+",
+        "mobile_no": getattr(user, "mobile_no", "") or "+91 98765 43210",
+        "designation": getattr(user, "designation", "") or user.role,
+        "shift": getattr(user, "shift", "") or "Morning Shift (07:00 AM - 03:30 PM)",
+        "timetable": getattr(user, "timetable", "") or "",
+        "assigned_sector": getattr(user, "assigned_sector", "") or "Zone B — Perimeter Scaffolding",
+        "created_at": user.created_at.isoformat(),
+    }
+
+
+def get_all_users() -> list[dict]:
+    """Return all registered workers and admins (Admin-only)."""
+    with SessionLocal() as session:
+        users = session.scalars(select(User).order_by(User.created_at.asc())).all()
+        return [_serialize_user(u) for u in users]
+
+
+def admin_update_user(user_id: int, updates: dict) -> dict:
+    """Allow Admin to update any user's role, sector, shift, or designation."""
+    with SessionLocal() as session:
+        user = session.scalars(select(User).where(User.id == user_id)).first()
+        if not user:
+            raise ValueError(f"User #{user_id} not found.")
+        for field in ("full_name", "role", "designation", "shift", "assigned_sector", "timetable", "mobile_no"):
+            if field in updates and updates[field] is not None:
+                setattr(user, field, updates[field])
+        session.commit()
+        session.refresh(user)
+        return _serialize_user(user)
+
+
+def admin_delete_user(user_id: int, acting_user_id: int) -> dict:
+    """Allow Admin to remove a user account (cannot delete self)."""
+    if user_id == acting_user_id:
+        raise ValueError("Admin cannot delete their own currently signed-in account.")
+    with SessionLocal() as session:
+        user = session.scalars(select(User).where(User.id == user_id)).first()
+        if not user:
+            raise ValueError(f"User #{user_id} not found.")
+        deleted_email = user.email
+        session.delete(user)
+        session.commit()
+        return {"deleted": True, "user_id": user_id, "email": deleted_email}
+
+
+def admin_update_worker_report_status(report_id: int, new_status: str) -> dict:
+    """Allow Admin to review, approve, or close a worker's submitted safety report."""
+    allowed = {"SUBMITTED", "REVIEWED", "ACTION_REQUIRED", "APPROVED", "CLOSED"}
+    clean = new_status.strip().upper()
+    if clean not in allowed:
+        raise ValueError(f"Invalid status '{new_status}'. Choose one of: {sorted(allowed)}")
+    with SessionLocal() as session:
+        rep = session.scalars(select(WorkerReport).where(WorkerReport.id == report_id)).first()
+        if not rep:
+            raise ValueError(f"Worker report #{report_id} not found.")
+        rep.status = clean
+        session.commit()
+        session.refresh(rep)
+        return {
+            "id": rep.id,
+            "worker_name": rep.worker_name,
+            "worker_email": rep.worker_email,
+            "designation": rep.designation,
+            "sector": rep.sector,
+            "shift": rep.shift,
+            "report_type": rep.report_type,
+            "severity": rep.severity,
+            "notes": rep.notes,
+            "status": rep.status,
+            "created_at": rep.created_at.isoformat(),
+        }
+
+
+def get_admin_project_overview() -> dict:
+    """Aggregate whole-project metrics and recent records for the Admin Dashboard."""
+    users = get_all_users()
+    alerts = get_safety_alerts(limit=50)
+    violations = get_compliance_violations(limit=50)
+    claims = get_insurance_claims(limit=25)
+    reports = get_generated_reports(limit=25)
+    worker_reports = get_worker_reports(limit=50)
+    assessments = get_assessments(limit=25)
+    decision_logs = get_agent_decision_logs(limit=30)
+    heatmap = compute_zone_risk_heatmap()
+
+    active_alerts = [a for a in alerts if a.get("status") == "ACTIVE"]
+    critical_alerts = [a for a in active_alerts if a.get("severity") == "CRITICAL"]
+    pending_worker_reports = [r for r in worker_reports if r.get("status") == "SUBMITTED"]
+    total_exposure = round(sum(float(c.get("total_estimated_financial_exposure", 0.0)) for c in claims), 2)
+    avg_compliance = round(
+        sum(float(a.get("compliance_rate", 100.0)) for a in assessments) / max(1, len(assessments)),
+        1,
+    ) if assessments else 92.4
+
+    return {
+        "kpis": {
+            "total_users": len(users),
+            "admin_count": sum(1 for u in users if u["is_admin"]),
+            "worker_count": sum(1 for u in users if not u["is_admin"]),
+            "active_alerts": len(active_alerts),
+            "critical_alerts": len(critical_alerts),
+            "total_violations": len(violations),
+            "total_claims": len(claims),
+            "total_financial_exposure": total_exposure,
+            "generated_reports": len(reports),
+            "worker_reports_total": len(worker_reports),
+            "worker_reports_pending": len(pending_worker_reports),
+            "average_compliance_rate": avg_compliance,
+        },
+        "users": users,
+        "zone_heatmap": heatmap["zone_summary"],
+        "recent_alerts": alerts[:15],
+        "recent_violations": violations[:15],
+        "recent_claims": claims[:10],
+        "recent_reports": reports[:10],
+        "worker_reports": worker_reports[:25],
+        "decision_logs": decision_logs[:15],
     }
 
 

@@ -12,14 +12,20 @@ from pydantic import BaseModel, EmailStr, Field
 from backend.auth import (
     create_access_token,
     get_current_user,
+    require_admin_user,
     require_current_user,
 )
 from backend.risk_service import (
+    admin_delete_user,
+    admin_update_user,
+    admin_update_worker_report_status,
     assess_and_save,
     authenticate_user,
     compute_zone_risk_heatmap,
     create_worker_report,
+    get_admin_project_overview,
     get_agent_decision_logs,
+    get_all_users,
     get_assessments,
     get_audit_evidence_trail,
     get_compliance_records,
@@ -160,21 +166,22 @@ class WorkerReportRequest(BaseModel):
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(request: RegisterRequest):
     try:
+        # Public self-registration always creates a standard Worker account (never Admin)
         user = register_user(
             email=request.email,
             password=request.password,
             full_name=request.full_name,
-            role=request.role,
+            role="Worker",
             dob=request.dob or "1994-08-15",
             age=request.age or 30,
             blood_group=request.blood_group or "O+",
             mobile_no=request.mobile_no or "+91 98765 43210",
-            designation=request.designation or request.role,
+            designation=request.designation or "Field Worker",
             shift=request.shift or "Morning Shift (07:00 AM - 03:30 PM)",
             timetable=request.timetable or "07:00 AM Toolbox briefing | 07:30 AM Scaffolding check | 12:30 PM Lunch | 15:00 PM Shift report",
             assigned_sector=request.assigned_sector or "Zone B — Perimeter Scaffolding (Level 7)",
         )
-        token = create_access_token(data={"sub": user["email"], "role": user["role"]})
+        token = create_access_token(data={"sub": user["email"], "role": user["role"], "is_admin": False})
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -192,7 +199,9 @@ def login(request: LoginRequest):
             email=request.email,
             password=request.password,
         )
-        token = create_access_token(data={"sub": user["email"], "role": user["role"]})
+        token = create_access_token(
+            data={"sub": user["email"], "role": user["role"], "is_admin": user["is_admin"]}
+        )
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -225,16 +234,17 @@ def update_profile(request: ProfileUpdateRequest, current_user: dict = Depends(r
 
 
 @app.post("/worker-reports", status_code=status.HTTP_201_CREATED)
-def submit_worker_report(request: WorkerReportRequest):
+def submit_worker_report(request: WorkerReportRequest, current_user: dict = Depends(require_current_user)):
     try:
+        # Workers always submit under their own authenticated identity
         report = create_worker_report(
-            worker_name=request.worker_name,
-            worker_email=request.worker_email,
+            worker_name=current_user["full_name"],
+            worker_email=current_user["email"],
             sector=request.sector,
             report_type=request.report_type,
             notes=request.notes,
-            designation=request.designation or "Field Worker",
-            shift=request.shift or "Morning Shift",
+            designation=current_user.get("designation") or request.designation or "Field Worker",
+            shift=current_user.get("shift") or request.shift or "Morning Shift",
             severity=request.severity or "LOW",
         )
         return {"report": report, "message": "Safety report submitted successfully to supervisor."}
@@ -243,9 +253,120 @@ def submit_worker_report(request: WorkerReportRequest):
 
 
 @app.get("/worker-reports")
-def list_worker_reports(limit: int = 50, worker_email: Optional[str] = None):
-    reports = get_worker_reports(limit=limit, worker_email=worker_email)
+def list_worker_reports(
+    limit: int = 50,
+    worker_email: Optional[str] = None,
+    current_user: dict = Depends(require_current_user),
+):
+    # Workers can only view their own reports; Admin can view all or filter
+    scoped_email = worker_email if current_user.get("is_admin") else current_user["email"]
+    reports = get_worker_reports(limit=limit, worker_email=scoped_email)
     return {"reports": reports, "count": len(reports)}
+
+
+# ==========================================
+# Admin-Only Whole-Project Endpoints (JWT + Admin Role Required)
+# ==========================================
+
+class AdminCreateUserRequest(BaseModel):
+    email: str
+    password: str = Field(..., min_length=6)
+    full_name: str = Field(..., min_length=2)
+    role: str = Field(default="Worker")
+    designation: Optional[str] = "Field Worker"
+    shift: Optional[str] = "Morning Shift (07:00 AM - 03:30 PM)"
+    assigned_sector: Optional[str] = "Zone B — Perimeter Scaffolding"
+    mobile_no: Optional[str] = "+91 98765 43210"
+
+
+class AdminUpdateUserRequest(BaseModel):
+    full_name: Optional[str] = None
+    role: Optional[str] = None
+    designation: Optional[str] = None
+    shift: Optional[str] = None
+    assigned_sector: Optional[str] = None
+    timetable: Optional[str] = None
+    mobile_no: Optional[str] = None
+
+
+class AdminWorkerReportStatusRequest(BaseModel):
+    status: str = Field(..., description="SUBMITTED, REVIEWED, ACTION_REQUIRED, APPROVED, or CLOSED")
+
+
+@app.get("/admin/overview")
+def admin_project_overview(admin_user: dict = Depends(require_admin_user)):
+    """Whole-project command overview accessible exclusively to Admin JWT accounts."""
+    return get_admin_project_overview()
+
+
+@app.get("/admin/users")
+def admin_list_users(admin_user: dict = Depends(require_admin_user)):
+    """List all project workers and administrators (Admin-only)."""
+    users = get_all_users()
+    return {"users": users, "count": len(users)}
+
+
+@app.post("/admin/users", status_code=status.HTTP_201_CREATED)
+def admin_create_user(request: AdminCreateUserRequest, admin_user: dict = Depends(require_admin_user)):
+    """Create a new Worker or Admin account (Admin-only)."""
+    try:
+        created = register_user(
+            email=request.email,
+            password=request.password,
+            full_name=request.full_name,
+            role=request.role,
+            designation=request.designation or request.role,
+            shift=request.shift or "Morning Shift (07:00 AM - 03:30 PM)",
+            assigned_sector=request.assigned_sector or "Zone B — Perimeter Scaffolding",
+            mobile_no=request.mobile_no or "+91 98765 43210",
+        )
+        return {"user": created, "message": f"Created {created['role']} account for {created['email']}."}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.patch("/admin/users/{user_id}")
+def admin_patch_user(
+    user_id: int,
+    request: AdminUpdateUserRequest,
+    admin_user: dict = Depends(require_admin_user),
+):
+    """Update a worker's role, sector, shift, or designation (Admin-only)."""
+    try:
+        updated = admin_update_user(user_id=user_id, updates=request.model_dump(exclude_unset=True))
+        return {"user": updated, "message": "User updated successfully."}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.delete("/admin/users/{user_id}")
+def admin_remove_user(user_id: int, admin_user: dict = Depends(require_admin_user)):
+    """Delete a user account (Admin-only)."""
+    try:
+        return admin_delete_user(user_id=user_id, acting_user_id=admin_user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/admin/worker-reports")
+def admin_list_all_worker_reports(limit: int = 100, admin_user: dict = Depends(require_admin_user)):
+    """Retrieve all field worker safety reports across the whole site (Admin-only)."""
+    reports = get_worker_reports(limit=limit)
+    return {"reports": reports, "count": len(reports)}
+
+
+@app.patch("/admin/worker-reports/{report_id}")
+def admin_review_worker_report(
+    report_id: int,
+    request: AdminWorkerReportStatusRequest,
+    admin_user: dict = Depends(require_admin_user),
+):
+    """Approve, flag, or close a worker-submitted safety report (Admin-only)."""
+    try:
+        updated = admin_update_worker_report_status(report_id=report_id, new_status=request.status)
+        return {"report": updated, "message": f"Report #{report_id} marked as {updated['status']}."}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ==========================================
