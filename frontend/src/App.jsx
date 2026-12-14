@@ -65,7 +65,7 @@ import {
   Line,
 } from 'recharts'
 
-import { API_BASE } from './api'
+import { API_BASE, MISSING_PROD_API_URL } from './api'
 import SafetyAgentRunnerPanel from './components/SafetyAgentRunnerPanel'
 import ComplianceSimpleActions from './components/ComplianceSimpleActions'
 import InsuranceAgentWorkspace from './components/InsuranceAgentWorkspace'
@@ -1725,6 +1725,17 @@ export default function App() {
           MAIN WORKSPACE CONTENT CONTAINER (JWT ROLE-GATED)
           ========================================================================= */}
       <main className="mx-auto max-w-7xl p-3 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+        {MISSING_PROD_API_URL && (
+          <div className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 text-xs sm:text-sm text-amber-950 shadow-sm flex items-start gap-3">
+            <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-black">Backend API URL not configured for production</p>
+              <p className="mt-0.5 text-xs text-amber-900">
+                Set <code className="font-mono font-bold bg-amber-100 px-1.5 py-0.5 rounded">VITE_API_BASE_URL</code> in Vercel Project Settings → Environment Variables to your Render service URL (e.g. <code className="font-mono">https://your-service.onrender.com</code>) and redeploy.
+              </p>
+            </div>
+          </div>
+        )}
         {/* =========================================================================
             ADMIN-ONLY DASHBOARD
             ========================================================================= */}
@@ -1996,7 +2007,11 @@ export default function App() {
                       <button
                         onClick={() => {
                           setScoringZone(zone.zone_name)
-                          setActiveTab('hazard_inspection')
+                          if (user?.is_admin) {
+                            setActiveTab('hazard_inspection')
+                          } else {
+                            openAdminLogin()
+                          }
                         }}
                         className="rounded bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-600 px-3 py-1 text-[11px] font-black transition shadow-sm"
                       >

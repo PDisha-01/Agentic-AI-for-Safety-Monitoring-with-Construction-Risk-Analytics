@@ -5,18 +5,24 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Ensure Ultralytics and Matplotlib config dirs are local and writable before importing ultralytics
-os.environ["YOLO_CONFIG_DIR"] = str(PROJECT_ROOT / ".ultralytics")
-os.environ["MPLCONFIGDIR"] = str(PROJECT_ROOT / ".matplotlib_cache")
-
-from ultralytics import YOLO
+os.environ.setdefault("YOLO_CONFIG_DIR", str(PROJECT_ROOT / ".ultralytics"))
+os.environ.setdefault("MPLCONFIGDIR", str(PROJECT_ROOT / ".matplotlib_cache"))
 
 MODEL_PATH = PROJECT_ROOT / "models" / "ppe_best.pt"
+_model: Any = None
 
-# Load the trained PPE detection model
-if not MODEL_PATH.is_file():
-    raise FileNotFoundError(f"PPE model not found: {MODEL_PATH}")
 
-model = YOLO(str(MODEL_PATH))
+def _get_yolo_model() -> Any:
+    """Lazy-load YOLO11n weights on first inference to keep server startup fast and low-memory."""
+    global _model
+    if _model is None:
+        from ultralytics import YOLO
+
+        if not MODEL_PATH.is_file():
+            raise FileNotFoundError(f"PPE model not found: {MODEL_PATH}")
+        _model = YOLO(str(MODEL_PATH))
+    return _model
+
 
 # PPE classes learned during training
 PPE_CLASSES = [
@@ -35,6 +41,7 @@ def detect_objects(image_path: str, conf_threshold: float = 0.25) -> list[dict[s
     if not image.is_file():
         raise FileNotFoundError(f"Image not found: {image}")
 
+    model = _get_yolo_model()
     results = model.predict(
         source=str(image),
         device="cpu",

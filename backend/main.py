@@ -88,6 +88,11 @@ def setup_risk_database():
     initialize_database()
 
 
+@app.get("/health")
+def liveness_health_check():
+    return {"status": "ok", "service": "hazardhawk-api"}
+
+
 @app.get("/")
 def health_check():
     return {

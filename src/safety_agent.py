@@ -18,8 +18,8 @@ import uuid
 
 # Ensure local writable caches for Ultralytics and Matplotlib
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-os.environ["YOLO_CONFIG_DIR"] = str(PROJECT_ROOT / ".ultralytics")
-os.environ["MPLCONFIGDIR"] = str(PROJECT_ROOT / ".matplotlib_cache")
+os.environ.setdefault("YOLO_CONFIG_DIR", str(PROJECT_ROOT / ".ultralytics"))
+os.environ.setdefault("MPLCONFIGDIR", str(PROJECT_ROOT / ".matplotlib_cache"))
 
 from langgraph.graph import END, START, StateGraph
 
