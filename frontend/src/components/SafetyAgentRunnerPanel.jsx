@@ -102,7 +102,7 @@ export default function SafetyAgentRunnerPanel({ onNewEvent, onAlertsUpdated }) 
           </p>
         </div>
 
-        <div className="min-w-[240px]">
+        <div className="w-full sm:w-auto sm:min-w-[240px]">
           <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Target Sector</label>
           <select
             value={zoneName}
@@ -173,7 +173,7 @@ export default function SafetyAgentRunnerPanel({ onNewEvent, onAlertsUpdated }) 
                 {agentResult.status}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="rounded-xl bg-white border border-slate-200 p-2.5">
                 <span className="text-[10px] text-slate-500 font-bold block">Compliance</span>
                 <span className="text-base font-black text-slate-900">{agentResult.compliance_rate}%</span>

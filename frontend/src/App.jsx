@@ -1096,7 +1096,7 @@ export default function App() {
     setM3DemoLoading(true)
     setM3ActiveScenario(scenario)
     try {
-      const res = await fetch('http://127.0.0.1:8000/demo/milestone3', {
+      const res = await fetch(`${API_BASE}/demo/milestone3`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scenario }),
@@ -1560,7 +1560,7 @@ export default function App() {
   }, [pastAssessments, historySearch, historyFilterMode])
 
   return (
-    <div className={`min-h-screen ${bgMain} font-sans selection:bg-amber-500 selection:text-black`}>
+    <div className={`min-h-screen overflow-x-clip ${bgMain} font-sans selection:bg-amber-500 selection:text-black`}>
       {/* =========================================================================
           TOP CONSTRUCTION HAZARD STRIPE BAR
           ========================================================================= */}
@@ -1569,14 +1569,14 @@ export default function App() {
       {/* =========================================================================
           MAIN NAVIGATION HEADER (LIGHT THEME WITH SOLID INDUSTRIAL BORDER)
           ========================================================================= */}
-      <header className="sticky top-0 z-40 border-b-2 border-slate-300 bg-white px-4 sm:px-6 py-3.5 shadow-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 border-b-2 border-slate-300 bg-white px-3 sm:px-6 py-3 sm:py-3.5 shadow-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-4">
           {/* Brand Identity: Only HazardHawkAI and logo */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-slate-950 shadow border-2 border-amber-600">
-              <Bird size={24} strokeWidth={2.5} />
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-amber-500 text-slate-950 shadow border-2 border-amber-600">
+              <Bird size={22} strokeWidth={2.5} />
             </div>
-            <span className="text-xl font-black tracking-tight text-slate-900">
+            <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
               HazardHawk<span className="text-amber-600">AI</span>
             </span>
           </div>
@@ -1630,33 +1630,33 @@ export default function App() {
             {user ? (
               <div className="flex items-center gap-2">
                 {user.is_admin ? (
-                  <div className="flex items-center gap-2 rounded-xl border-2 border-slate-900 bg-slate-900 px-3 py-1.5 text-left">
-                    <div className="h-6 w-6 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs">
+                  <div className="flex items-center gap-2 rounded-xl border-2 border-slate-900 bg-slate-900 px-2.5 sm:px-3 py-1.5 text-left max-w-[155px] sm:max-w-none">
+                    <div className="h-6 w-6 shrink-0 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs">
                       {user.full_name?.charAt(0) || 'A'}
                     </div>
-                    <div className="leading-tight">
-                      <span className="text-xs font-bold text-white block">{user.full_name}</span>
-                      <span className="text-[10px] text-amber-400 font-bold">Administrator</span>
+                    <div className="leading-tight min-w-0">
+                      <span className="text-xs font-bold text-white block truncate">{user.full_name}</span>
+                      <span className="text-[10px] text-amber-400 font-bold block truncate">Administrator</span>
                     </div>
                   </div>
                 ) : (
                   <button
                     onClick={() => setActiveTab('profile')}
-                    className="flex items-center gap-2 rounded-xl border-2 border-amber-500 bg-amber-50 px-3 py-1.5 hover:bg-amber-100 transition text-left"
+                    className="flex items-center gap-2 rounded-xl border-2 border-amber-500 bg-amber-50 px-2.5 sm:px-3 py-1.5 hover:bg-amber-100 transition text-left max-w-[155px] sm:max-w-none"
                   >
-                    <div className="h-6 w-6 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs border border-amber-600">
+                    <div className="h-6 w-6 shrink-0 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs border border-amber-600">
                       {user.full_name?.charAt(0) || 'W'}
                     </div>
-                    <div className="leading-tight">
-                      <span className="text-xs font-bold text-slate-900 block">{user.full_name}</span>
-                      <span className="text-[10px] text-amber-700 font-bold">{user.designation || user.role}</span>
+                    <div className="leading-tight min-w-0">
+                      <span className="text-xs font-bold text-slate-900 block truncate">{user.full_name}</span>
+                      <span className="text-[10px] text-amber-700 font-bold block truncate">{user.designation || user.role}</span>
                     </div>
                   </button>
                 )}
 
                 <button
                   onClick={handleLogout}
-                  className="flex items-center gap-1.5 rounded-xl border-2 border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+                  className="flex items-center gap-1.5 rounded-xl border-2 border-rose-300 bg-rose-50 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition shrink-0"
                   title="Sign Out"
                 >
                   <LogOut size={14} />
@@ -1664,19 +1664,19 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   onClick={openAdminLogin}
-                  className="flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-slate-900 px-3.5 py-2 text-xs font-black text-amber-400 shadow-sm transition"
+                  className="flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-slate-900 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-amber-400 shadow-sm transition whitespace-nowrap"
                 >
-                  <ShieldAlert size={14} />
+                  <ShieldAlert size={13} />
                   <span>Admin Login</span>
                 </button>
                 <button
                   onClick={() => openUserLogin('login')}
-                  className="flex items-center gap-1.5 rounded-xl bg-amber-500 border-2 border-amber-600 px-3.5 py-2 text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 transition"
+                  className="flex items-center gap-1 rounded-xl bg-amber-500 border-2 border-amber-600 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 transition whitespace-nowrap"
                 >
-                  <LogIn size={14} />
+                  <LogIn size={13} />
                   <span>User Login</span>
                 </button>
               </div>
@@ -1724,7 +1724,7 @@ export default function App() {
       {/* =========================================================================
           MAIN WORKSPACE CONTENT CONTAINER (JWT ROLE-GATED)
           ========================================================================= */}
-      <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-8">
+      <main className="mx-auto max-w-7xl p-3 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
         {/* =========================================================================
             ADMIN-ONLY DASHBOARD
             ========================================================================= */}
@@ -1742,7 +1742,7 @@ export default function App() {
         {!user && (
           <div className="grid gap-6 lg:grid-cols-12 items-start animate-fade-in">
             {/* LEFT SIDEBAR: ADMIN & USER PORTAL BOXES */}
-            <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
+            <aside className="lg:col-span-4 min-w-0 space-y-4 sm:space-y-5 lg:sticky lg:top-24">
               <div className="rounded-3xl border-2 border-slate-900 bg-slate-900 text-white p-6 shadow-md space-y-4">
                 <div className="space-y-1.5">
                   <span className="inline-block rounded-full bg-amber-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
@@ -1789,39 +1789,39 @@ export default function App() {
             </aside>
 
             {/* RIGHT MAIN COLUMN: OPERATIONS CONTENT */}
-            <div className="lg:col-span-8 space-y-8">
+            <div className="lg:col-span-8 min-w-0 space-y-6 sm:space-y-8">
             {/* Real Construction Site Hero Banner with Construction Border Strip */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white overflow-hidden shadow-lg">
               <div className="h-2 w-full hazard-stripe-bar" />
-              <div className="relative h-64 sm:h-80 w-full overflow-hidden bg-slate-950">
+              <div className="relative h-72 sm:h-80 w-full overflow-hidden bg-slate-950">
                 <img
                   src="/hero-construction.jpg"
                   alt="Active Construction Site Operations"
                   className="h-full w-full object-cover opacity-80"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent p-6 sm:p-8 flex flex-col justify-end">
-                  <div className="flex flex-wrap items-center gap-2 mb-2">
-                    <span className="rounded-full bg-amber-500 px-3 py-0.5 text-xs font-black text-slate-950 uppercase tracking-wider border border-amber-600">
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent p-4 sm:p-8 flex flex-col justify-end">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-2">
+                    <span className="rounded-full bg-amber-500 px-2.5 sm:px-3 py-0.5 text-[10px] sm:text-xs font-black text-slate-950 uppercase tracking-wider border border-amber-600">
                       SITE ALPHA-4 LIVE MONITORING
                     </span>
-                    <span className="rounded-full bg-white text-slate-900 px-3 py-0.5 text-xs font-bold border border-slate-300">
+                    <span className="rounded-full bg-white text-slate-900 px-2.5 sm:px-3 py-0.5 text-[10px] sm:text-xs font-bold border border-slate-300">
                       Active Site Safety Rules Monitored
                     </span>
                   </div>
-                  <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
+                  <h1 className="text-xl sm:text-4xl font-black text-white tracking-tight leading-tight">
                     Construction Risk Analytics &amp; Autonomous Safety Operations
                   </h1>
-                  <p className="mt-2 text-xs sm:text-sm text-slate-200 max-w-2xl leading-relaxed">
+                  <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm text-slate-200 max-w-2xl leading-relaxed">
                     Agentic AI pipeline delivering real-time PPE detection, high-elevation fall prevention, crane swing radius tracking, and autonomous stop-work triage.
                   </p>
                 </div>
               </div>
 
               {/* Quick Action Navigation Strip under Hero */}
-              <div className="p-4 bg-slate-50 border-t-2 border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-4 text-slate-700">
+              <div className="p-3.5 sm:p-4 bg-slate-50 border-t-2 border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3 text-slate-700">
                   <span className="flex items-center gap-1.5 font-bold">
-                    <MapPin size={15} className="text-amber-600" /> Sector 3 Structural Core · Skyline Tower B-4
+                    <MapPin size={15} className="text-amber-600 shrink-0" /> Sector 3 Structural Core · Skyline Tower B-4
                   </span>
                   <span className="hidden sm:inline text-slate-400">|</span>
                   <span className="hidden sm:flex items-center gap-1.5 font-semibold text-emerald-700">
@@ -1829,22 +1829,22 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                   <button
                     onClick={() => (user?.is_admin ? setActiveTab('hazard_inspection') : openAdminLogin())}
-                    className="flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 font-black text-slate-950 transition border-2 border-amber-600 shadow"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-3.5 py-2 font-black text-slate-950 transition border-2 border-amber-600 shadow w-full sm:w-auto"
                   >
                     <Camera size={14} /> Vision Inspector &amp; History
                   </button>
                   <button
                     onClick={() => (user?.is_admin ? setActiveTab('site_agents') : openAdminLogin())}
-                    className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-100 px-4 py-2 font-bold text-slate-800 transition shadow"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-100 px-3.5 py-2 font-bold text-slate-800 transition shadow w-full sm:w-auto"
                   >
                     <Bot size={14} /> Safety Agent
                   </button>
                   <button
                     onClick={() => (user?.is_admin ? setActiveTab('reporting') : openAdminLogin())}
-                    className="flex items-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 hover:bg-emerald-500 px-4 py-2 font-black text-white transition shadow"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 font-black text-white transition shadow w-full sm:w-auto"
                   >
                     <Layers size={14} /> Risk &amp; Reports
                   </button>
@@ -2356,7 +2356,7 @@ export default function App() {
                     </div>
 
                     {/* Compliance Metrics Summary Cards */}
-                    <div className="grid gap-3 sm:grid-cols-4 text-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                       <div className="rounded-xl border-2 border-slate-200 bg-slate-50 p-3">
                         <p className="text-[10px] font-bold uppercase text-slate-600">Workers Detected</p>
                         <p className="text-xl font-black text-slate-900 mt-1">{cvResult.total_workers ?? 3}</p>
@@ -2996,7 +2996,7 @@ export default function App() {
                   </div>
 
                   {/* Easy-to-Read Summary Strip */}
-                  <div className="grid grid-cols-2 gap-3 rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-sm">
                     <div>
                       <span className="text-xs font-bold uppercase text-slate-500 block">Worker</span>
                       <span className="font-black text-slate-900">{emittedPPEEvent.worker_id}</span>
@@ -3516,7 +3516,7 @@ export default function App() {
                 const unresolvedCount = connectedAlerts.filter((a) => a.status !== 'RESOLVED').length
                 const liveSafetyScore = Math.max(40, Math.min(98, 96 - stopWorkCount * 10 - unresolvedCount * 3))
                 return (
-                  <div className="grid gap-4 sm:grid-cols-4 pt-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 pt-2">
                     <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Total Violation Events</p>
                       <p className="text-3xl font-black text-amber-700">{totalEvents}</p>
@@ -4128,7 +4128,7 @@ export default function App() {
 
               {/* Search Bar Input to Retrieve by Unique ID */}
               <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex-1 min-w-[260px]">
+                <div className="relative w-full sm:flex-1 sm:min-w-[260px]">
                   <Search size={16} className="absolute left-3.5 top-3.5 text-slate-400" />
                   <input
                     type="text"
@@ -4682,7 +4682,7 @@ export default function App() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="font-bold text-slate-800 block mb-0.5">Email Address</label>
                     <input
@@ -4708,7 +4708,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="font-bold text-slate-800 block mb-0.5">Job Designation</label>
                     <input
@@ -4732,7 +4732,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
                     <label className="font-bold text-slate-800 block mb-0.5">DOB</label>
                     <input
@@ -4774,7 +4774,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="font-bold text-slate-800 block mb-0.5">Assigned Shift</label>
                     <select

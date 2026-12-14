@@ -478,7 +478,7 @@ export default function WorkerPortalDashboard({
             </h3>
 
             <form onSubmit={handleSubmitProfileReport} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Entry Type</label>
                   <select

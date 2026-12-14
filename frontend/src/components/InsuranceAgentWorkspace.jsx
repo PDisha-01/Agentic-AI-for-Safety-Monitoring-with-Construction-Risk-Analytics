@@ -117,34 +117,34 @@ export default function InsuranceAgentWorkspace({
         </div>
 
         {/* Dynamic KPI Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 border-t-2 border-slate-200 pt-6">
-          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <div className="text-slate-600 text-xs font-bold">Loss Severity Score</div>
-            <div className="mt-2 text-2xl font-black text-rose-700">{Number(lss).toFixed(1)} / 100</div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 border-t-2 border-slate-200 pt-6">
+          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <div className="text-slate-600 text-[11px] sm:text-xs font-bold">Loss Severity Score</div>
+            <div className="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-black text-rose-700">{Number(lss).toFixed(1)} / 100</div>
             <div className="text-[11px] font-bold text-rose-600 uppercase">{severityTier}</div>
           </div>
 
-          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <div className="text-slate-600 text-xs font-bold">Total Estimated Exposure</div>
-            <div className="mt-2 text-2xl font-black text-slate-900">${Math.round(totalExposure).toLocaleString()}</div>
+          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <div className="text-slate-600 text-[11px] sm:text-xs font-bold">Total Estimated Exposure</div>
+            <div className="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-black text-slate-900">${Math.round(totalExposure).toLocaleString()}</div>
             <div className="text-[11px] font-semibold text-slate-500">Gross Probable Loss</div>
           </div>
 
-          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <div className="text-slate-600 text-xs font-bold">Contractor Retention (SIR)</div>
-            <div className="mt-2 text-2xl font-black text-amber-700">${Math.round(deductible).toLocaleString()}</div>
+          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <div className="text-slate-600 text-[11px] sm:text-xs font-bold">Contractor Retention (SIR)</div>
+            <div className="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-black text-amber-700">${Math.round(deductible).toLocaleString()}</div>
             <div className="text-[11px] font-semibold text-slate-500">Per-Occurrence Deductible</div>
           </div>
 
-          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <div className="text-slate-600 text-xs font-bold">Net Insurer Indemnity</div>
-            <div className="mt-2 text-2xl font-black text-emerald-700">${Math.round(netInsurer).toLocaleString()}</div>
+          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <div className="text-slate-600 text-[11px] sm:text-xs font-bold">Net Insurer Indemnity</div>
+            <div className="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-black text-emerald-700">${Math.round(netInsurer).toLocaleString()}</div>
             <div className="text-[11px] font-semibold text-slate-500">Primary Commercial Layer</div>
           </div>
 
-          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4">
-            <div className="text-slate-600 text-xs font-bold">Projected EMR Rating</div>
-            <div className="mt-2 text-2xl font-black text-indigo-700">{baselineEmr.toFixed(2)} ➔ {Number(projectedEmr).toFixed(2)}</div>
+          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-4 col-span-2 sm:col-span-1">
+            <div className="text-slate-600 text-[11px] sm:text-xs font-bold">Projected EMR Rating</div>
+            <div className="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-black text-indigo-700">{baselineEmr.toFixed(2)} ➔ {Number(projectedEmr).toFixed(2)}</div>
             <div className="text-[11px] font-bold text-rose-600">+{Math.round((projectedEmr - baselineEmr) * 100)}% Premium Factor</div>
           </div>
         </div>
@@ -286,7 +286,7 @@ export default function InsuranceAgentWorkspace({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
               <span className="text-[11px] font-bold text-slate-500">Named Insured</span>
               <p className="mt-0.5 font-bold text-slate-900">Apex Structural Constructors LLC</p>

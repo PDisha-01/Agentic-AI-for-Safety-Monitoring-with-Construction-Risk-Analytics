@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: hazardhawk-api
+    runtime: docker
+    plan: free
+    envVars:
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: YOLO_CONFIG_DIR
+        value: /tmp/.ultralytics
+      - key: MPLCONFIGDIR
+        value: /tmp/.matplotlib_cache
