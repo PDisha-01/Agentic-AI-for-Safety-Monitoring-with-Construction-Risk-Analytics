@@ -1766,59 +1766,10 @@ export default function App() {
         )}
 
         {/* =========================================================================
-            LANDING PAGE: OPERATIONS PAGE WITH ADMIN & USER PORTAL BOXES ON THE LEFT
+            LANDING PAGE: OPERATIONS DASHBOARD (AUTH AVAILABLE IN TOP HEADER)
             ========================================================================= */}
         {!user && (
-          <div className="grid gap-6 lg:grid-cols-12 items-start animate-fade-in">
-            {/* LEFT SIDEBAR (DESKTOP) / BOTTOM ABOVE FOOTER (PHONE): ADMIN & USER PORTAL BOXES */}
-            <aside className="order-2 lg:order-1 lg:col-span-4 min-w-0 space-y-4 sm:space-y-5 lg:sticky lg:top-24">
-              <div className="rounded-3xl border-2 border-slate-900 bg-slate-900 text-white p-6 shadow-md space-y-4">
-                <div className="space-y-1.5">
-                  <span className="inline-block rounded-full bg-amber-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
-                    ADMIN PORTAL AUTHENTICATION
-                  </span>
-                  <h2 className="text-xl font-black">Administrator Portal</h2>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Sign in as Administrator to access the Admin Dashboard and all AI Safety, Vision, Compliance, Insurance &amp; Risk Agents.
-                  </p>
-                </div>
-                <button
-                  onClick={openAdminLogin}
-                  className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-5 py-2.5 text-xs transition shadow"
-                >
-                  Admin Login
-                </button>
-              </div>
-
-              <div className="rounded-3xl border-2 border-amber-500 border-t-4 border-t-amber-500 bg-white p-6 shadow-md space-y-4">
-                <div className="space-y-1.5">
-                  <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 text-[10px] font-black uppercase">
-                    USER PORTAL AUTHENTICATION
-                  </span>
-                  <h2 className="text-xl font-black text-slate-900">User Dashboard</h2>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Sign in or create an account to access your personal tasks, assigned alerts, circular progress, and daily entries.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => openUserLogin('login')}
-                    className="flex-1 rounded-xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-600 text-slate-950 font-black px-4 py-2.5 text-xs transition shadow"
-                  >
-                    User Login
-                  </button>
-                  <button
-                    onClick={() => openUserLogin('register')}
-                    className="rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-900 font-bold px-4 py-2.5 text-xs transition"
-                  >
-                    Register
-                  </button>
-                </div>
-              </div>
-            </aside>
-
-            {/* RIGHT MAIN COLUMN (DESKTOP) / TOP CONTENT (PHONE): OPERATIONS CONTENT */}
-            <div className="order-1 lg:order-2 lg:col-span-8 min-w-0 space-y-6 sm:space-y-8">
+          <div className="space-y-6 sm:space-y-8 animate-fade-in">
             {/* Real Construction Site Hero Banner with Construction Border Strip */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white overflow-hidden shadow-lg">
               <div className="h-2 w-full hazard-stripe-bar" />
@@ -2152,7 +2103,6 @@ export default function App() {
                 </ResponsiveContainer>
               </div>
             </section>
-            </div>
           </div>
         )}
 
