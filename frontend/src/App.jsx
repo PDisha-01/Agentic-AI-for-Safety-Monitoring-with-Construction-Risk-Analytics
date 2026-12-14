@@ -1770,8 +1770,8 @@ export default function App() {
             ========================================================================= */}
         {!user && (
           <div className="grid gap-6 lg:grid-cols-12 items-start animate-fade-in">
-            {/* LEFT SIDEBAR: ADMIN & USER PORTAL BOXES */}
-            <aside className="lg:col-span-4 min-w-0 space-y-4 sm:space-y-5 lg:sticky lg:top-24">
+            {/* LEFT SIDEBAR (DESKTOP) / BOTTOM ABOVE FOOTER (PHONE): ADMIN & USER PORTAL BOXES */}
+            <aside className="order-2 lg:order-1 lg:col-span-4 min-w-0 space-y-4 sm:space-y-5 lg:sticky lg:top-24">
               <div className="rounded-3xl border-2 border-slate-900 bg-slate-900 text-white p-6 shadow-md space-y-4">
                 <div className="space-y-1.5">
                   <span className="inline-block rounded-full bg-amber-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
@@ -1817,8 +1817,8 @@ export default function App() {
               </div>
             </aside>
 
-            {/* RIGHT MAIN COLUMN: OPERATIONS CONTENT */}
-            <div className="lg:col-span-8 min-w-0 space-y-6 sm:space-y-8">
+            {/* RIGHT MAIN COLUMN (DESKTOP) / TOP CONTENT (PHONE): OPERATIONS CONTENT */}
+            <div className="order-1 lg:order-2 lg:col-span-8 min-w-0 space-y-6 sm:space-y-8">
             {/* Real Construction Site Hero Banner with Construction Border Strip */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white overflow-hidden shadow-lg">
               <div className="h-2 w-full hazard-stripe-bar" />
