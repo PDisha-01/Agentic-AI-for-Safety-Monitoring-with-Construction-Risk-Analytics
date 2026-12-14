@@ -1408,7 +1408,16 @@ export default function App() {
       setActiveTab(data.user?.is_admin ? 'admin' : 'profile')
       loadMyWorkerReports(data.access_token)
     } catch (err) {
-      setAuthError(err.message || 'Sign in failed. Ensure backend API is running.')
+      const msg = err?.message || ''
+      if (msg === 'Failed to fetch' || err instanceof TypeError) {
+        setAuthError(
+          MISSING_PROD_API_URL
+            ? `Backend API URL (VITE_API_BASE_URL) is not configured in Vercel yet. Trying ${API_BASE}.`
+            : `Cannot reach backend at ${API_BASE}. If Render is waking up, wait ~30s and try again.`
+        )
+      } else {
+        setAuthError(msg || 'Sign in failed. Ensure backend API is running.')
+      }
     } finally {
       setAuthLoading(false)
     }
@@ -1457,7 +1466,16 @@ export default function App() {
         loadMyWorkerReports(data.access_token)
       }, 400)
     } catch (err) {
-      setAuthError(err.message || 'Registration failed. Ensure backend API is running.')
+      const msg = err?.message || ''
+      if (msg === 'Failed to fetch' || err instanceof TypeError) {
+        setAuthError(
+          MISSING_PROD_API_URL
+            ? `Backend API URL (VITE_API_BASE_URL) is not configured in Vercel yet. Trying ${API_BASE}.`
+            : `Cannot reach backend at ${API_BASE}. If Render is waking up, wait ~30s and try again.`
+        )
+      } else {
+        setAuthError(msg || 'Registration failed. Ensure backend API is running.')
+      }
     } finally {
       setAuthLoading(false)
     }
@@ -1572,11 +1590,11 @@ export default function App() {
       <header className="sticky top-0 z-40 border-b-2 border-slate-300 bg-white px-3 sm:px-6 py-3 sm:py-3.5 shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-4">
           {/* Brand Identity: Only HazardHawkAI and logo */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-amber-500 text-slate-950 shadow border-2 border-amber-600">
-              <Bird size={22} strokeWidth={2.5} />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+            <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 shadow border-2 border-amber-600">
+              <Bird size={19} strokeWidth={2.5} />
             </div>
-            <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
+            <span className="text-base sm:text-xl font-black tracking-tight text-slate-900 truncate">
               HazardHawk<span className="text-amber-600">AI</span>
             </span>
           </div>
@@ -1664,17 +1682,17 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <button
                   onClick={openAdminLogin}
-                  className="flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-slate-900 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-amber-400 shadow-sm transition whitespace-nowrap"
+                  className="flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-slate-900 px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-amber-400 shadow-sm transition whitespace-nowrap"
                 >
                   <ShieldAlert size={13} />
                   <span>Admin Login</span>
                 </button>
                 <button
                   onClick={() => openUserLogin('login')}
-                  className="flex items-center gap-1 rounded-xl bg-amber-500 border-2 border-amber-600 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 transition whitespace-nowrap"
+                  className="flex items-center gap-1 rounded-xl bg-amber-500 border-2 border-amber-600 px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 transition whitespace-nowrap"
                 >
                   <LogIn size={13} />
                   <span>User Login</span>
