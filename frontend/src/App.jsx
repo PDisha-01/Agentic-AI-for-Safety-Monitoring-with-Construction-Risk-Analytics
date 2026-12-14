@@ -45,6 +45,9 @@ import {
   Droplet,
   Briefcase,
   Check,
+  Volume2,
+  VolumeX,
+  BellRing,
 } from 'lucide-react'
 
 import {
@@ -64,8 +67,9 @@ import {
 
 import { API_BASE } from './api'
 import SafetyAgentRunnerPanel from './components/SafetyAgentRunnerPanel'
-import ComplianceAgentStandalonePanel from './components/ComplianceAgentStandalonePanel'
+import ComplianceSimpleActions from './components/ComplianceSimpleActions'
 import InsuranceAgentWorkspace from './components/InsuranceAgentWorkspace'
+import WorkerPortalDashboard from './components/WorkerPortalDashboard'
 import ReportingCommandCenter from './components/ReportingCommandCenter'
 import RiskHeatMapPanel from './components/RiskHeatMapPanel'
 import AdminDashboard from './components/AdminDashboard'
@@ -221,10 +225,31 @@ export default function App() {
     }
   })
   const [showAuthModal, setShowAuthModal] = useState(false)
+  const [authPortalType, setAuthPortalType] = useState('user') // 'admin' or 'user'
   const [authMode, setAuthMode] = useState('login') // 'login' or 'register'
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState('')
   const [authSuccess, setAuthSuccess] = useState('')
+
+  function openAdminLogin() {
+    setAuthError('')
+    setAuthSuccess('')
+    setAuthPortalType('admin')
+    setAuthMode('login')
+    setLoginEmail('admin@hazardhawk.ai')
+    setLoginPassword('Admin@123')
+    setShowAuthModal(true)
+  }
+
+  function openUserLogin(mode = 'login') {
+    setAuthError('')
+    setAuthSuccess('')
+    setAuthPortalType('user')
+    setAuthMode(mode)
+    setLoginEmail('worker.rajeev@hazardhawk.ai')
+    setLoginPassword('Worker@123')
+    setShowAuthModal(true)
+  }
 
   // Sign In Inputs
   const [loginEmail, setLoginEmail] = useState('worker.rajeev@hazardhawk.ai')
@@ -276,6 +301,187 @@ export default function App() {
     safety_rule: 'Fall Protection & Mandatory Hard Hat Protocol',
     status: 'STORED_IN_DATABASE',
   })
+  const [emittedEventHistory, setEmittedEventHistory] = useState([])
+  const [sampleEventIndex, setSampleEventIndex] = useState(0)
+  const [schemaWorkerInput, setSchemaWorkerInput] = useState('Worker #3 (Rajeev Sharma)')
+  const [schemaZoneId, setSchemaZoneId] = useState('ZONE_B_SCAFFOLD')
+  const [schemaMissingPpe, setSchemaMissingPpe] = useState(['safety_harness', 'helmet'])
+  const [schemaRiskLevel, setSchemaRiskLevel] = useState('CRITICAL')
+  const [schemaSafetyRule, setSchemaSafetyRule] = useState('Fall Protection & Mandatory Hard Hat Protocol')
+  const [ppeSchemaFields, setPpeSchemaFields] = useState([
+    { field: 'event_id', type: 'string', desc: 'Unique incident tracking identifier (e.g. EVT-8942-SCAF)' },
+    { field: 'timestamp', type: 'ISO 8601 UTC', desc: 'Precise timestamp of detection capture' },
+    { field: 'worker_id', type: 'string', desc: 'Worker badge or field tag associated with detection' },
+    { field: 'zone_id', type: 'string', desc: 'Monitored sector identifier (e.g. ZONE_B_SCAFFOLD)' },
+    { field: 'missing_ppe', type: 'list[string]', desc: 'Array of unequipped safety gear (helmet, vest, harness, boots)' },
+    { field: 'spatial_multiplier', type: 'float', desc: 'Zone-specific risk multiplier (1.3x to 1.8x)' },
+    { field: 'safety_rule', type: 'string', desc: 'Referenced site safety rule (e.g. Mandatory Fall Protection)' },
+    { field: 'risk_level', type: 'enum', desc: 'Assigned severity tier (CRITICAL, HIGH, MODERATE, LOW)' },
+  ])
+  const [customSchemaFields, setCustomSchemaFields] = useState({})
+  const [newFieldName, setNewFieldName] = useState('')
+  const [newFieldType, setNewFieldType] = useState('string')
+  const [newFieldDesc, setNewFieldDesc] = useState('')
+  const [newFieldDefault, setNewFieldDefault] = useState('')
+  const [schemaFeedbackMsg, setSchemaFeedbackMsg] = useState('')
+
+  // Topic 4: Connected Violations -> Zone Danger Pop-Up, Sound & Live Analytics State
+  const [alertSoundEnabled, setAlertSoundEnabled] = useState(true)
+  const [activeZoneAlertPopup, setActiveZoneAlertPopup] = useState(null)
+  const [selectedZoneFilter, setSelectedZoneFilter] = useState('ALL')
+  const [connectedAlerts, setConnectedAlerts] = useState([
+    {
+      alert_id: 'ALT-8910',
+      zone_id: 'ZONE_B_SCAFFOLD',
+      zone: 'Zone B — Perimeter Scaffolding (Level 7)',
+      severity: 'CRITICAL',
+      violation: 'Worker #3 observed without clipped safety harness near perimeter edge.',
+      directive: 'IMMEDIATE STOP-WORK DIRECTIVE: Halt elevated activities. Inspect lanyard lock before re-entry.',
+      safety_rule: 'Rule: Fall Arrest & Scaffolding Tie-off',
+      status: 'STOP_WORK',
+    },
+    {
+      alert_id: 'ALT-8904',
+      zone_id: 'ZONE_A_CRANE',
+      zone: 'Zone A — Tower Crane Sector',
+      severity: 'HIGH',
+      violation: 'Riggers moving within machinery swing radius without high-vis vest.',
+      directive: 'SAFETY INTERVENTION: Equip worker with high-visibility vest before entering slewing zone.',
+      safety_rule: 'Rule: Crane Swing Radius Clearance',
+      status: 'ACTIVE',
+    },
+    {
+      alert_id: 'ALT-8896',
+      zone_id: 'ZONE_C_TRENCH',
+      zone: 'Zone C — Ground Trench & Excavation',
+      severity: 'HIGH',
+      violation: 'Trench depth exceeds 5.2 ft without lateral hydraulic shoring box.',
+      directive: 'EXCAVATION WARNING: Clear trench floor and verify hydraulic shoring pressure.',
+      safety_rule: 'Rule: Trench Shoring & Egress Slope',
+      status: 'ACKNOWLEDGED',
+    },
+    {
+      alert_id: 'ALT-8890',
+      zone_id: 'ZONE_D_SLAB',
+      zone: 'Zone D — Floor 6 Concrete Pour Slab',
+      severity: 'MODERATE',
+      violation: 'Exposed vertical rebar section pending protective mushroom safety caps.',
+      directive: 'ADVISORY CHECK: Fit safety caps along North-East slab edge.',
+      safety_rule: 'Rule: Rebar Impalement Protection',
+      status: 'RESOLVED',
+    },
+  ])
+
+  function playZoneAlertSound(dangerLevel) {
+    if (!alertSoundEnabled) return
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+
+      const scheduleTone = (freq, startOffset, duration, type = 'sine', peakGain = 0.22) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = type
+        osc.frequency.setValueAtTime(freq, now + startOffset)
+        gain.gain.setValueAtTime(0.001, now + startOffset)
+        gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(now + startOffset)
+        osc.stop(now + startOffset + duration + 0.02)
+      }
+
+      if (dangerLevel === 'CRITICAL') {
+        // Urgent 4-pulse dual-tone emergency siren for CRITICAL danger zones
+        scheduleTone(920, 0.0, 0.16, 'sawtooth', 0.20)
+        scheduleTone(620, 0.18, 0.16, 'sawtooth', 0.20)
+        scheduleTone(920, 0.36, 0.16, 'sawtooth', 0.20)
+        scheduleTone(620, 0.54, 0.22, 'sawtooth', 0.22)
+      } else if (dangerLevel === 'HIGH') {
+        // Distinct double warning tone for HIGH danger zones
+        scheduleTone(760, 0.0, 0.16, 'triangle', 0.22)
+        scheduleTone(540, 0.20, 0.22, 'triangle', 0.22)
+      } else {
+        // Calm double chime for MODERATE / NORMAL zones
+        scheduleTone(523.25, 0.0, 0.14, 'sine', 0.16)
+        scheduleTone(659.25, 0.15, 0.22, 'sine', 0.16)
+      }
+    } catch {
+      // Ignore browser audio autoplay restrictions
+    }
+  }
+
+  function triggerZoneDangerAlert(zoneInput) {
+    const dangerLevel =
+      zoneInput.danger_level ||
+      (zoneInput.status === 'CRITICAL_STOP_WORK' || zoneInput.zone_status === 'CRITICAL_STOP_WORK' || zoneInput.zone_id === 'ZONE_B_SCAFFOLD'
+        ? 'CRITICAL'
+        : zoneInput.zone_id === 'ZONE_A_CRANE' || zoneInput.zone_id === 'ZONE_C_TRENCH' || zoneInput.status === 'WARNING' || zoneInput.zone_status === 'WARNING'
+        ? 'HIGH'
+        : 'MODERATE')
+
+    const soundProfile =
+      dangerLevel === 'CRITICAL'
+        ? 'Emergency Stop-Work Siren (High-Low Urgent Pulse)'
+        : dangerLevel === 'HIGH'
+        ? 'High-Hazard Double Warning Tone'
+        : 'Standard Advisory Safety Chime'
+
+    const directiveMap = {
+      ZONE_B_SCAFFOLD: 'IMMEDIATE STOP-WORK: Evacuate unclipped personnel on Level 7 scaffolding. Verify 100% harness tie-off before work resumes.',
+      ZONE_C_TRENCH: 'HIGH RISK TRENCH ALERT: Clear trench floor immediately and confirm lateral hydraulic shoring stability.',
+      ZONE_A_CRANE: 'CRANE EXCLUSION ALERT: Halt ground riggers outside crane counterweight slewing boundary. Verify high-vis vest compliance.',
+      ZONE_D_SLAB: 'SLAB ADVISORY: Confirm all exposed rebar ends have protective mushroom safety caps and chemical-resistant boots are worn.',
+    }
+
+    playZoneAlertSound(dangerLevel)
+    setSelectedZoneFilter(zoneInput.zone_id)
+    setActiveZoneAlertPopup({
+      zone_id: zoneInput.zone_id,
+      zone_name: zoneInput.zone_name,
+      multiplier: zoneInput.multiplier || zoneInput.risk_multiplier || '1.5x Multiplier',
+      danger_level: dangerLevel,
+      hazard: zoneInput.hazard || zoneInput.hazard_type || 'Active Site Hazard',
+      tracked_behavior: zoneInput.tracked_behavior || 'Automated CCTV & spatial radar behavior monitoring active.',
+      directive: directiveMap[zoneInput.zone_id] || 'Verify mandatory PPE compliance before entering this sector.',
+      sound_profile: soundProfile,
+      triggered_at: new Date().toLocaleTimeString(),
+    })
+  }
+
+  async function handleConnectedAlertAction(alertId, newStatus) {
+    setConnectedAlerts((prev) =>
+      prev.map((a) => (a.alert_id === alertId ? { ...a, status: newStatus } : a))
+    )
+    try {
+      await fetch(`${API_BASE}/safety/alerts/${encodeURIComponent(alertId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      })
+    } catch {
+      // keep local state updated even offline
+    }
+  }
+
+  function emitAlertFromPopup(popupZone) {
+    const newAlertId = `ALT-${Math.floor(1000 + Math.random() * 9000)}`
+    const newAlert = {
+      alert_id: newAlertId,
+      zone_id: popupZone.zone_id,
+      zone: popupZone.zone_name,
+      severity: popupZone.danger_level,
+      violation: `${popupZone.hazard} triggered during live zone check.`,
+      directive: popupZone.directive,
+      safety_rule: popupZone.multiplier,
+      status: popupZone.danger_level === 'CRITICAL' ? 'STOP_WORK' : 'ACTIVE',
+    }
+    setConnectedAlerts((prev) => [newAlert, ...prev])
+    playZoneAlertSound(popupZone.danger_level)
+  }
 
   // Jobsite Data
   const [zoneAnalytics, setZoneAnalytics] = useState(ACCIDENT_PRONE_ZONES)
@@ -329,77 +535,77 @@ export default function App() {
   // =========================================================================
   const [m3Checklist, setM3Checklist] = useState([
     {
-      check_id: 'CHK-OSHA-1926.100',
+      check_id: 'RULE-101',
       category: 'PPE_HEAD_PROTECTION',
-      standard: 'OSHA 29 CFR 1926.100(a)',
+      standard: 'Site Safety Rule #101',
       title: 'Head Protection & Impact Hard Hats',
       required_ppe: ['helmet'],
       severity_tier: 'CRITICAL',
       statutory_base_penalty: 16131,
-      iso_clause: 'ISO 45001:2018 Cl. 8.1.2',
+      iso_clause: 'Mandatory Site Policy',
       applicable_zones: ['Zone A', 'Zone B', 'Zone C', 'Zone D'],
     },
     {
-      check_id: 'CHK-OSHA-1926.95',
+      check_id: 'RULE-201',
       category: 'PPE_HIGH_VISIBILITY',
-      standard: 'OSHA 29 CFR 1926.95(a) & ANSI/ISEA 107',
-      title: 'High-Visibility Conspicuity Apparel',
+      standard: 'Site Safety Rule #201',
+      title: 'High-Visibility Reflective Vest',
       required_ppe: ['vest'],
       severity_tier: 'HIGH',
       statutory_base_penalty: 11840,
-      iso_clause: 'ISO 45001:2018 Cl. 8.1.2',
+      iso_clause: 'Mandatory Site Policy',
       applicable_zones: ['Zone A', 'Zone B'],
     },
     {
-      check_id: 'CHK-OSHA-1926.501',
+      check_id: 'RULE-301',
       category: 'FALL_PROTECTION_ELEVATION',
-      standard: 'OSHA 29 CFR 1926.501(b)(1) & 1926.451(g)',
-      title: 'Fall Protection on Elevated Scaffolding',
+      standard: 'Site Safety Rule #301',
+      title: 'Fall Protection Harness on Scaffolding',
       required_ppe: ['harness', 'lanyard', 'boots'],
       severity_tier: 'CRITICAL',
       statutory_base_penalty: 16131,
-      iso_clause: 'ISO 45001:2018 Cl. 6.1.2 & 8.1.2',
+      iso_clause: 'Elevated Work Legal Rule',
       applicable_zones: ['Zone B'],
     },
     {
-      check_id: 'CHK-OSHA-1926.651',
+      check_id: 'RULE-401',
       category: 'TRENCH_EXCAVATION_SAFETY',
-      standard: 'OSHA 29 CFR 1926.651(c)(2) & 1926.652(a)',
-      title: 'Excavation Protection & Cave-in Shoring',
+      standard: 'Site Safety Rule #401',
+      title: 'Trench Shoring & Excavation Safety',
       required_ppe: ['boots', 'helmet'],
       severity_tier: 'CRITICAL',
       statutory_base_penalty: 16131,
-      iso_clause: 'ISO 45001:2018 Cl. 8.1.2',
+      iso_clause: 'Excavation Legal Rule',
       applicable_zones: ['Zone C'],
     },
     {
-      check_id: 'CHK-OSHA-1926.102',
+      check_id: 'RULE-501',
       category: 'EYE_AND_FACE_PROTECTION',
-      standard: 'OSHA 29 CFR 1926.102(a)(1)',
-      title: 'Eye and Face Protection',
+      standard: 'Site Safety Rule #501',
+      title: 'Eye, Face & Hand Protection',
       required_ppe: ['gloves', 'safety_glasses'],
       severity_tier: 'MEDIUM',
       statutory_base_penalty: 7250,
-      iso_clause: 'ISO 45001:2018 Cl. 8.1.2',
+      iso_clause: 'Mandatory Site Policy',
       applicable_zones: ['Zone D'],
     },
     {
-      check_id: 'CHK-OSHA-1926.96',
+      check_id: 'RULE-601',
       category: 'OCCUPATIONAL_FOOT_PROTECTION',
-      standard: 'OSHA 29 CFR 1926.96 & ASTM F2413',
-      title: 'Occupational Protective Footwear',
+      standard: 'Site Safety Rule #601',
+      title: 'Steel-Toe Protective Footwear',
       required_ppe: ['boots'],
       severity_tier: 'MEDIUM',
       statutory_base_penalty: 5800,
-      iso_clause: 'ISO 45001:2018 Cl. 8.1.2',
+      iso_clause: 'Mandatory Site Policy',
       applicable_zones: ['Zone B', 'Zone C', 'Zone D'],
     },
   ])
 
   const [m3AuditTrail, setM3AuditTrail] = useState([
     {
-      check_id: 'CHK-OSHA-1926.100',
-      standard: 'OSHA 29 CFR 1926.100(a)',
+      check_id: 'RULE-101',
+      standard: 'Site Safety Rule #101',
       zone_name: 'Zone B - Perimeter Scaffolding',
       worker_id: 'Worker #3',
       evidence_hash: 'ec6ce21799fb992122425e10ac6dfe4c34a21074e578a1bc4908ef9812903ab1',
@@ -408,8 +614,8 @@ export default function App() {
       created_at: '2026-11-19 14:30:00 UTC',
     },
     {
-      check_id: 'CHK-OSHA-1926.501',
-      standard: 'OSHA 29 CFR 1926.501(b)(1)',
+      check_id: 'RULE-301',
+      standard: 'Site Safety Rule #301',
       zone_name: 'Zone B - Perimeter Scaffolding',
       worker_id: 'Worker #3',
       evidence_hash: 'd793efe3435ea3264fb82fdd2f552741981ba23c72bdf33100234a4150821ccf',
@@ -418,8 +624,8 @@ export default function App() {
       created_at: '2026-11-19 14:30:00 UTC',
     },
     {
-      check_id: 'CHK-OSHA-1926.96',
-      standard: 'OSHA 29 CFR 1926.96',
+      check_id: 'RULE-601',
+      standard: 'Site Safety Rule #601',
       zone_name: 'Zone B - Perimeter Scaffolding',
       worker_id: 'Worker #3',
       evidence_hash: '6d073d2f992268d5e183964cd5f251bc89445100a7395018bdfec3349182348a',
@@ -446,7 +652,7 @@ export default function App() {
       projected_emr: 1.27,
       claim_status: 'CLAIM_READY',
       created_at: '2026-11-19 14:30:00 UTC',
-      claim_dossier_markdown: `# FIRST NOTICE OF LOSS (FNOL) & CLAIM-READY INCIDENT DOSSIER\n**HazardHawk AI — Autonomous Construction Claims Documentation System**\n**Claim Reference ID:** \`CLM-2026-B8910\` | **Date of Occurrence:** 2026-11-19 14:30:00 UTC\n\n### 1. INSURED & POLICY PARTICULARS\n- **Named Insured:** Apex Structural Constructors LLC\n- **Project Site:** Metro Tower Phase III - High-Rise Commercial Construction\n- **Insurance Carrier:** Travelers / Zurich Commercial Construction Syndicate\n- **Policy Number:** POL-CGL-2026-984210\n- **Policy Coverage:** Commercial General Liability ($5,000,000) & Statutory Workers' Comp ($1,000,000)\n- **Contractor Retained Deductible (SIR):** $50,000.00\n\n### 2. INCIDENT OVERVIEW & OCCURRENCE LOCATION\n- **Incident ID:** \`INC-2026-SCAF-01\`\n- **Construction Sector:** Zone B - Perimeter Scaffolding (Level 7, +21.4m elevation)\n- **Worker Involved:** Worker #3 (Rajeev Sharma - Steel Rigger)\n- **Initial Observation:** Worker observed near unprotected perimeter edge without tied-off harness lanyard and missing ANSI Z89.1 hard hat.\n- **Loss Severity Score:** **78.5/100** (HIGH EXPOSURE)\n\n### 3. STATUTORY COMPLIANCE CHECKLIST VIOLATIONS\n- **OSHA 29 CFR 1926.100(a):** Missing mandatory HELMET while operating in Zone B - Perimeter Scaffolding. Fine Base: $16,131.00\n- **OSHA 29 CFR 1926.501(b)(1):** Missing mandatory HARNESS and BOOTS at elevation > 6ft. Fine Base: $16,131.00\n\n### 4. ACTUARIAL FINANCIAL EXPOSURE & LOSS RESERVES\n- **Workers' Compensation Reserve (Medical/Lost Wages):** $140,400.00\n- **Commercial General Liability Reserve (Third-Party):** $76,440.00\n- **Statutory OSHA Regulatory Penalties:** $44,102.00\n- **Legal Defense & Claims Investigation Reserve:** $70,325.00\n- **Jobsite Stoppage / Delay Cost Estimate:** $45,000.00\n- **TOTAL ESTIMATED FINANCIAL EXPOSURE:** **$342,500.00**\n\n### 5. POLICY ALLOCATION & ADJUSTER INDEMNITY\n- **Contractor Retained Loss (Under SIR Deductible):** $50,000.00\n- **Net Insurer Indemnity Exposure:** **$292,500.00**\n- **Projected EMR Rating Impact:** 1.00 ➔ **1.27 (+0.27)**\n- **Estimated 3-Year Cumulative Premium Hike:** $230,850.00\n`,
+      claim_dossier_markdown: `# FIRST NOTICE OF LOSS (FNOL) & CLAIM-READY INCIDENT DOSSIER\n**HazardHawk AI — Autonomous Construction Claims Documentation System**\n**Claim Reference ID:** \`CLM-2026-B8910\` | **Date of Occurrence:** 2026-11-19 14:30:00 UTC\n\n### 1. INSURED & POLICY PARTICULARS\n- **Named Insured:** Apex Structural Constructors LLC\n- **Project Site:** Metro Tower Phase III - High-Rise Commercial Construction\n- **Insurance Carrier:** Travelers / Zurich Commercial Construction Syndicate\n- **Policy Number:** POL-CGL-2026-984210\n- **Policy Coverage:** Commercial General Liability ($5,000,000) & Statutory Workers' Comp ($1,000,000)\n- **Contractor Retained Deductible (SIR):** $50,000.00\n\n### 2. INCIDENT OVERVIEW & OCCURRENCE LOCATION\n- **Incident ID:** \`INC-2026-SCAF-01\`\n- **Construction Sector:** Zone B - Perimeter Scaffolding (Level 7, +21.4m elevation)\n- **Worker Involved:** Worker #3 (Rajeev Sharma - Steel Rigger)\n- **Initial Observation:** Worker observed near unprotected perimeter edge without tied-off harness lanyard and missing protective hard hat.\n- **Loss Severity Score:** **78.5/100** (HIGH EXPOSURE)\n\n### 3. SITE & LEGAL SAFETY RULE VIOLATIONS\n- **Site Rule #101 (Head Protection):** Missing mandatory HELMET while operating in Zone B - Perimeter Scaffolding. Fine Base: $16,131.00\n- **Site Rule #301 (Fall Protection):** Missing mandatory HARNESS and BOOTS at elevation > 6ft. Fine Base: $16,131.00\n\n### 4. ACTUARIAL FINANCIAL EXPOSURE & LOSS RESERVES\n- **Workers' Compensation Reserve (Medical/Lost Wages):** $140,400.00\n- **Commercial General Liability Reserve (Third-Party):** $76,440.00\n- **Regulatory Safety Penalties:** $44,102.00\n- **Legal Defense & Claims Investigation Reserve:** $70,325.00\n- **Jobsite Stoppage / Delay Cost Estimate:** $45,000.00\n- **TOTAL ESTIMATED FINANCIAL EXPOSURE:** **$342,500.00**\n\n### 5. POLICY ALLOCATION & ADJUSTER INDEMNITY\n- **Contractor Retained Loss (Under SIR Deductible):** $50,000.00\n- **Net Insurer Indemnity Exposure:** **$292,500.00**\n- **Projected EMR Rating Impact:** 1.00 ➔ **1.27 (+0.27)**\n- **Estimated 3-Year Cumulative Premium Hike:** $230,850.00\n`,
     },
   ])
 
@@ -497,7 +703,7 @@ export default function App() {
       compliance_result: 'VIOLATION',
       time_at_risk_minutes: 60,
       risk_escalation_factor: 1.35,
-      remedial_directive: 'EVACUATE TRENCH: Subsurface trench depth exceeds 5 ft without hydraulic shoring box. Immediate cave-in collapse hazard.',
+      remedial_directive: 'EVACUATE TRENCH: Subsurface trench depth exceeds 5 ft without hydraulic shoring box. High cave-in collapse hazard.',
       photo_name: 'zone-trench.jpg',
       photo_size: '36.5 KB (Field Cam)',
       created_at: '2026-11-23 07:15:00 UTC',
@@ -1190,6 +1396,12 @@ export default function App() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.detail || 'Invalid email or password.')
+      if (authPortalType === 'admin' && !data.user?.is_admin) {
+        throw new Error('This is a User account. Please use User Login instead.')
+      }
+      if (authPortalType === 'user' && data.user?.is_admin) {
+        throw new Error('This is an Administrator account. Please use Admin Login instead.')
+      }
       setToken(data.access_token)
       setUser(data.user)
       setShowAuthModal(false)
@@ -1369,18 +1581,17 @@ export default function App() {
             </span>
           </div>
 
-          {/* Navigation Tabs (Role-Based: Admin gets whole project + Admin Dashboard; Workers get only self-profile) */}
+          {/* Navigation Tabs (Role-Based: Operations Landing Page when signed out; Admin gets Admin Dashboard + Agents without user profile; Users get separate User Dashboard) */}
           <nav aria-label="Primary Site Navigation" className="hidden lg:flex items-center gap-1.5 rounded-2xl border-2 border-slate-300 p-1.5 bg-slate-50">
             {!user && (
-              <span className="px-3 py-1.5 text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                <Lock size={13} className="text-amber-600" /> Sign in with JWT to access your workspace
+              <span className="px-3 py-1.5 text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Activity size={14} className="text-amber-600" /> Operations Landing Page
               </span>
             )}
 
             {user?.is_admin && (
               [
                 { id: 'admin', label: 'Admin Dashboard', icon: ShieldAlert },
-                { id: 'overview', label: 'Operations', icon: Activity },
                 { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
                 { id: 'site_agents', label: 'Safety Agent', icon: Bot },
                 { id: 'compliance', label: 'Compliance', icon: ShieldCheck },
@@ -1403,37 +1614,45 @@ export default function App() {
               ))
             )}
 
-            {user && (
+            {user && !user.is_admin && (
               <button
                 onClick={() => setActiveTab('profile')}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                  activeTab === 'profile' || !user.is_admin
-                    ? 'bg-amber-500 text-slate-950 shadow-md font-black border-2 border-amber-600'
-                    : 'text-slate-700 hover:text-amber-800 hover:bg-amber-100/60 border border-transparent'
-                }`}
+                className="flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black bg-amber-500 text-slate-950 shadow-md border-2 border-amber-600"
               >
                 <UserIcon size={14} />
-                {user.is_admin ? 'My Profile' : 'My Profile & Reports'}
+                User Dashboard
               </button>
             )}
           </nav>
 
-          {/* User Sign In / Profile */}
+          {/* Dual Authentication / Signed-in Status */}
           <div className="flex items-center gap-2.5">
             {user ? (
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setActiveTab('profile')}
-                  className="flex items-center gap-2 rounded-xl border-2 border-amber-500 bg-amber-50 px-3 py-1.5 hover:bg-amber-100 transition text-left"
-                >
-                  <div className="h-6 w-6 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs border border-amber-600">
-                    {user.full_name?.charAt(0) || 'W'}
+                {user.is_admin ? (
+                  <div className="flex items-center gap-2 rounded-xl border-2 border-slate-900 bg-slate-900 px-3 py-1.5 text-left">
+                    <div className="h-6 w-6 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs">
+                      {user.full_name?.charAt(0) || 'A'}
+                    </div>
+                    <div className="leading-tight">
+                      <span className="text-xs font-bold text-white block">{user.full_name}</span>
+                      <span className="text-[10px] text-amber-400 font-bold">Administrator</span>
+                    </div>
                   </div>
-                  <div className="leading-tight">
-                    <span className="text-xs font-bold text-slate-900 block">{user.full_name}</span>
-                    <span className="text-[10px] text-amber-700 font-bold">{user.designation || user.role}</span>
-                  </div>
-                </button>
+                ) : (
+                  <button
+                    onClick={() => setActiveTab('profile')}
+                    className="flex items-center gap-2 rounded-xl border-2 border-amber-500 bg-amber-50 px-3 py-1.5 hover:bg-amber-100 transition text-left"
+                  >
+                    <div className="h-6 w-6 rounded-full bg-amber-500 flex items-center justify-center text-slate-950 font-black text-xs border border-amber-600">
+                      {user.full_name?.charAt(0) || 'W'}
+                    </div>
+                    <div className="leading-tight">
+                      <span className="text-xs font-bold text-slate-900 block">{user.full_name}</span>
+                      <span className="text-[10px] text-amber-700 font-bold">{user.designation || user.role}</span>
+                    </div>
+                  </button>
+                )}
 
                 <button
                   onClick={handleLogout}
@@ -1445,16 +1664,22 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => {
-                  setAuthMode('login')
-                  setShowAuthModal(true)
-                }}
-                className="flex items-center gap-1.5 rounded-xl bg-amber-500 border-2 border-amber-600 px-4 py-2 text-xs font-black text-slate-950 shadow-md hover:bg-amber-400 transition"
-              >
-                <LogIn size={14} />
-                <span>Jobsite Sign In</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={openAdminLogin}
+                  className="flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-slate-900 px-3.5 py-2 text-xs font-black text-amber-400 shadow-sm transition"
+                >
+                  <ShieldAlert size={14} />
+                  <span>Admin Login</span>
+                </button>
+                <button
+                  onClick={() => openUserLogin('login')}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-500 border-2 border-amber-600 px-3.5 py-2 text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 transition"
+                >
+                  <LogIn size={14} />
+                  <span>User Login</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -1462,10 +1687,9 @@ export default function App() {
         {/* Secondary Navigation Row for Smaller Screens */}
         {user && (
           <div className="mt-3 flex overflow-x-auto gap-1.5 pb-1 pt-1 border-t-2 border-slate-200 lg:hidden">
-            {user.is_admin &&
+            {user.is_admin ? (
               [
                 { id: 'admin', label: 'Admin Dashboard', icon: ShieldAlert },
-                { id: 'overview', label: 'Operations', icon: Activity },
                 { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
                 { id: 'site_agents', label: 'Safety Agent', icon: Bot },
                 { id: 'compliance', label: 'Compliance', icon: ShieldCheck },
@@ -1483,16 +1707,16 @@ export default function App() {
                   <Icon size={13} />
                   {label}
                 </button>
-              ))}
-            <button
-              onClick={() => setActiveTab('profile')}
-              className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
-                activeTab === 'profile' || !user.is_admin ? 'bg-amber-500 text-slate-950 font-black border-2 border-amber-600' : 'text-slate-700 bg-white border-2 border-slate-300'
-              }`}
-            >
-              <UserIcon size={13} />
-              {user.is_admin ? 'My Profile' : 'My Profile & Reports'}
-            </button>
+              ))
+            ) : (
+              <button
+                onClick={() => setActiveTab('profile')}
+                className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black bg-amber-500 text-slate-950 border-2 border-amber-600"
+              >
+                <UserIcon size={13} />
+                User Dashboard
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -1502,81 +1726,7 @@ export default function App() {
           ========================================================================= */}
       <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-8">
         {/* =========================================================================
-            UNAUTHENTICATED GATE: REQUIRE JWT SIGN-IN
-            ========================================================================= */}
-        {!user && (
-          <section className="mx-auto max-w-2xl rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-8 shadow-xl space-y-6 animate-fade-in">
-            <div className="text-center space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 border border-amber-300 px-3 py-1 text-xs font-black text-amber-900">
-                <Lock size={13} /> JWT Role-Based Access Control
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
-                Sign In to HazardHawk AI
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
-                Administrators access the full project command dashboard, all AI agents, and user management. Workers authenticate with JWT to access their own profile, schedule, and safety reports.
-              </p>
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-4 text-xs">
-              <div className="rounded-2xl border-2 border-slate-900 bg-slate-900 text-white p-5 space-y-3">
-                <span className="rounded-full bg-amber-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
-                  ADMIN ACCESS
-                </span>
-                <h3 className="text-base font-black">Admin Dashboard (Whole Project)</h3>
-                <p className="text-slate-300">
-                  Full project governance, user management, worker report approvals, Vision/Safety/Compliance/Insurance agents, Risk Heat Map &amp; Reports.
-                </p>
-                <button
-                  onClick={() => {
-                    setAuthMode('login')
-                    setLoginEmail('admin@hazardhawk.ai')
-                    setLoginPassword('Admin@123')
-                    setShowAuthModal(true)
-                  }}
-                  className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2.5 transition"
-                >
-                  Sign In as Admin
-                </button>
-              </div>
-
-              <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-5 space-y-3">
-                <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 text-[10px] font-black uppercase">
-                  WORKER SELF-SERVICE
-                </span>
-                <h3 className="text-base font-black text-slate-900">Worker Portal (Self Only)</h3>
-                <p className="text-slate-600">
-                  View your personal profile, emergency info, shift timetable, assigned sector, and submit or track your own daily safety reports.
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      setAuthMode('login')
-                      setLoginEmail('worker.rajeev@hazardhawk.ai')
-                      setLoginPassword('Worker@123')
-                      setShowAuthModal(true)
-                    }}
-                    className="flex-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black py-2.5 transition"
-                  >
-                    Worker Sign In
-                  </button>
-                  <button
-                    onClick={() => {
-                      setAuthMode('register')
-                      setShowAuthModal(true)
-                    }}
-                    className="rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-bold px-3 py-2.5 transition"
-                  >
-                    Register
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* =========================================================================
-            ADMIN-ONLY DASHBOARD (SEPARATE WHOLE-PROJECT CONTROL)
+            ADMIN-ONLY DASHBOARD
             ========================================================================= */}
         {user?.is_admin && activeTab === 'admin' && (
           <AdminDashboard
@@ -1587,10 +1737,59 @@ export default function App() {
         )}
 
         {/* =========================================================================
-            TAB 1: SITE OPERATIONS DASHBOARD (ADMIN WHOLE-PROJECT ACCESS)
+            LANDING PAGE: OPERATIONS PAGE WITH ADMIN & USER PORTAL BOXES ON THE LEFT
             ========================================================================= */}
-        {user?.is_admin && activeTab === 'overview' && (
-          <div className="space-y-8 animate-fade-in">
+        {!user && (
+          <div className="grid gap-6 lg:grid-cols-12 items-start animate-fade-in">
+            {/* LEFT SIDEBAR: ADMIN & USER PORTAL BOXES */}
+            <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
+              <div className="rounded-3xl border-2 border-slate-900 bg-slate-900 text-white p-6 shadow-md space-y-4">
+                <div className="space-y-1.5">
+                  <span className="inline-block rounded-full bg-amber-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                    ADMIN PORTAL AUTHENTICATION
+                  </span>
+                  <h2 className="text-xl font-black">Administrator Portal</h2>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Sign in as Administrator to access the Admin Dashboard and all AI Safety, Vision, Compliance, Insurance &amp; Risk Agents.
+                  </p>
+                </div>
+                <button
+                  onClick={openAdminLogin}
+                  className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-5 py-2.5 text-xs transition shadow"
+                >
+                  Admin Login
+                </button>
+              </div>
+
+              <div className="rounded-3xl border-2 border-amber-500 border-t-4 border-t-amber-500 bg-white p-6 shadow-md space-y-4">
+                <div className="space-y-1.5">
+                  <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                    USER PORTAL AUTHENTICATION
+                  </span>
+                  <h2 className="text-xl font-black text-slate-900">User Dashboard</h2>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Sign in or create an account to access your personal tasks, assigned alerts, circular progress, and daily entries.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => openUserLogin('login')}
+                    className="flex-1 rounded-xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-600 text-slate-950 font-black px-4 py-2.5 text-xs transition shadow"
+                  >
+                    User Login
+                  </button>
+                  <button
+                    onClick={() => openUserLogin('register')}
+                    className="rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-900 font-bold px-4 py-2.5 text-xs transition"
+                  >
+                    Register
+                  </button>
+                </div>
+              </div>
+            </aside>
+
+            {/* RIGHT MAIN COLUMN: OPERATIONS CONTENT */}
+            <div className="lg:col-span-8 space-y-8">
             {/* Real Construction Site Hero Banner with Construction Border Strip */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white overflow-hidden shadow-lg">
               <div className="h-2 w-full hazard-stripe-bar" />
@@ -1632,19 +1831,19 @@ export default function App() {
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setActiveTab('hazard_inspection')}
+                    onClick={() => (user?.is_admin ? setActiveTab('hazard_inspection') : openAdminLogin())}
                     className="flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 font-black text-slate-950 transition border-2 border-amber-600 shadow"
                   >
-                    <Camera size={14} /> Open Vision Inspector &amp; History
+                    <Camera size={14} /> Vision Inspector &amp; History
                   </button>
                   <button
-                    onClick={() => setActiveTab('site_agents')}
+                    onClick={() => (user?.is_admin ? setActiveTab('site_agents') : openAdminLogin())}
                     className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-100 px-4 py-2 font-bold text-slate-800 transition shadow"
                   >
                     <Bot size={14} /> Safety Agent
                   </button>
                   <button
-                    onClick={() => setActiveTab('reporting')}
+                    onClick={() => (user?.is_admin ? setActiveTab('reporting') : openAdminLogin())}
                     className="flex items-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 hover:bg-emerald-500 px-4 py-2 font-black text-white transition shadow"
                   >
                     <Layers size={14} /> Risk &amp; Reports
@@ -1873,7 +2072,7 @@ export default function App() {
                         <td className="px-5 py-4 font-semibold text-slate-800">{item.action_status}</td>
                         <td className="px-5 py-4">
                           <button
-                            onClick={() => setActiveTab('hazard_inspection')}
+                            onClick={() => openAdminLogin()}
                             className="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-600 px-3 py-1 text-[11px] font-black transition shadow-sm"
                           >
                             Inspect
@@ -1920,6 +2119,7 @@ export default function App() {
                 </ResponsiveContainer>
               </div>
             </section>
+            </div>
           </div>
         )}
 
@@ -2411,64 +2611,373 @@ export default function App() {
 
             {/* TOPIC 1: CREATE SAFETY AGENT AND PPE EVENT SCHEMA */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-4">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black text-sm border border-amber-600">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black text-base border border-amber-600">
                     1
                   </span>
                   <div>
-                    <h3 className="text-lg font-black text-slate-900">Create Safety Agent and PPE Event Schema</h3>
-                    <p className="text-xs text-slate-600">
-                      Autonomous intelligence layer that ingests YOLO detections and formalizes violations into structured event objects.
+                    <h3 className="text-xl font-black text-slate-900">Create Safety Agent and PPE Event Schema</h3>
+                    <p className="text-sm text-slate-700 font-medium mt-0.5">
+                      Create custom PPE event schemas or cycle through live violation scenarios to update both the contract and emitted payload.
                     </p>
                   </div>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => {
+                    const samplePresets = [
+                      {
+                        prefix: 'CRAN',
+                        worker_id: 'Worker #5 (Amit Verma)',
+                        zone_id: 'ZONE_A_CRANE',
+                        zone_name: 'Zone A — Tower Crane Sector',
+                        spatial_multiplier: '1.5x',
+                        missing_ppe: ['vest', 'helmet'],
+                        risk_level: 'HIGH',
+                        safety_rule: 'Crane Swing Radius Clearance & High-Vis Vest',
+                      },
+                      {
+                        prefix: 'TRCH',
+                        worker_id: 'Worker #2 (Suresh Patel)',
+                        zone_id: 'ZONE_C_TRENCH',
+                        zone_name: 'Zone C — Ground Trench & Excavation',
+                        spatial_multiplier: '1.6x',
+                        missing_ppe: ['boots', 'helmet'],
+                        risk_level: 'HIGH',
+                        safety_rule: 'Trench Shoring Box & Steel-Toe Footwear Protocol',
+                      },
+                      {
+                        prefix: 'SLAB',
+                        worker_id: 'Worker #7 (Vikram Nair)',
+                        zone_id: 'ZONE_D_SLAB',
+                        zone_name: 'Zone D — Floor 6 Concrete Pour',
+                        spatial_multiplier: '1.3x',
+                        missing_ppe: ['gloves', 'boots'],
+                        risk_level: 'MODERATE',
+                        safety_rule: 'Rebar End Mushroom Caps & Chemical Protection',
+                      },
+                      {
+                        prefix: 'SCAF',
+                        worker_id: 'Worker #3 (Rajeev Sharma)',
+                        zone_id: 'ZONE_B_SCAFFOLD',
+                        zone_name: 'Zone B — Perimeter Scaffolding (Level 7)',
+                        spatial_multiplier: '1.8x',
+                        missing_ppe: ['safety_harness', 'helmet'],
+                        risk_level: 'CRITICAL',
+                        safety_rule: 'Fall Protection & Mandatory Hard Hat Protocol',
+                      },
+                    ]
+                    const nextIdx = sampleEventIndex % samplePresets.length
+                    const chosen = samplePresets[nextIdx]
+                    setSampleEventIndex(nextIdx + 1)
+
+                    setSchemaWorkerInput(chosen.worker_id)
+                    setSchemaZoneId(chosen.zone_id)
+                    setSchemaMissingPpe(chosen.missing_ppe)
+                    setSchemaRiskLevel(chosen.risk_level)
+                    setSchemaSafetyRule(chosen.safety_rule)
+
                     const newEvent = {
-                      event_id: `EVT-${Math.floor(1000 + Math.random() * 9000)}-SCAF`,
+                      event_id: `EVT-${Math.floor(1000 + Math.random() * 9000)}-${chosen.prefix}`,
                       timestamp: new Date().toISOString(),
-                      worker_id: 'Worker #3 (Rajeev Sharma)',
-                      zone_id: 'ZONE_B_SCAFFOLD',
-                      zone_name: 'Zone B — Perimeter Scaffolding (Level 7)',
-                      spatial_multiplier: '1.8x',
-                      missing_ppe: ['safety_harness', 'helmet'],
-                      risk_level: 'CRITICAL',
-                      safety_rule: 'Fall Protection & Mandatory Hard Hat Protocol',
+                      worker_id: chosen.worker_id,
+                      zone_id: chosen.zone_id,
+                      zone_name: chosen.zone_name,
+                      spatial_multiplier: chosen.spatial_multiplier,
+                      missing_ppe: chosen.missing_ppe,
+                      risk_level: chosen.risk_level,
+                      safety_rule: chosen.safety_rule,
+                      ...customSchemaFields,
                       status: 'STORED_IN_DATABASE',
                     }
                     setEmittedPPEEvent(newEvent)
+                    setEmittedEventHistory((prev) => [newEvent, ...prev].slice(0, 4))
+                    setSchemaFeedbackMsg(`Generated new ${chosen.risk_level} PPE event (${newEvent.event_id}) for ${chosen.zone_name}.`)
+                    setTimeout(() => setSchemaFeedbackMsg(''), 4000)
                   }}
-                  className="rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 px-4 py-2 text-xs font-black transition border-2 border-amber-600 shadow"
+                  className="rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 px-5 py-2.5 text-sm font-black transition border-2 border-amber-600 shadow"
                 >
-                  Generate Sample PPE Event
+                  Generate Varied Sample Event
                 </button>
               </div>
 
-              {/* Event Schema Properties Table & Live Output */}
+              {schemaFeedbackMsg && (
+                <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900 flex items-center gap-2">
+                  <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                  <span>{schemaFeedbackMsg}</span>
+                </div>
+              )}
+
+              {/* INTERACTIVE CREATE NEW SCHEMA / PPE EVENT BUILDER */}
+              <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/40 p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-base font-black text-slate-900">
+                    Create Custom PPE Event &amp; Schema Fields
+                  </h4>
+                  <span className="rounded-full bg-amber-100 border border-amber-300 px-3 py-1 text-xs font-bold text-amber-900">
+                    Live Schema Builder
+                  </span>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1.5">Worker Name / ID</label>
+                    <input
+                      type="text"
+                      value={schemaWorkerInput}
+                      onChange={(e) => setSchemaWorkerInput(e.target.value)}
+                      placeholder="e.g. Worker #8 (Rohan)"
+                      className="w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1.5">Construction Zone</label>
+                    <select
+                      value={schemaZoneId}
+                      onChange={(e) => {
+                        const zid = e.target.value
+                        setSchemaZoneId(zid)
+                        const found = ACCIDENT_PRONE_ZONES.find((z) => z.zone_id === zid)
+                        if (found) {
+                          setSchemaSafetyRule(found.safety_rule)
+                        }
+                      }}
+                      className="w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                    >
+                      {ACCIDENT_PRONE_ZONES.map((z) => (
+                        <option key={z.zone_id} value={z.zone_id}>
+                          {z.zone_name} ({z.risk_multiplier})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1.5">Risk Level</label>
+                    <select
+                      value={schemaRiskLevel}
+                      onChange={(e) => setSchemaRiskLevel(e.target.value)}
+                      className="w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                    >
+                      <option value="CRITICAL">CRITICAL</option>
+                      <option value="HIGH">HIGH</option>
+                      <option value="MODERATE">MODERATE</option>
+                      <option value="LOW">LOW</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1.5">Site Safety Rule</label>
+                    <input
+                      type="text"
+                      value={schemaSafetyRule}
+                      onChange={(e) => setSchemaSafetyRule(e.target.value)}
+                      placeholder="Enter safety rule..."
+                      className="w-full rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Missing PPE Gear Checkboxes */}
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-slate-800">Select Missing PPE Items:</label>
+                  <div className="flex flex-wrap gap-2.5">
+                    {[
+                      { id: 'helmet', label: 'Hard Hat / Helmet' },
+                      { id: 'vest', label: 'High-Vis Vest' },
+                      { id: 'safety_harness', label: 'Safety Harness' },
+                      { id: 'boots', label: 'Steel-Toe Boots' },
+                      { id: 'gloves', label: 'Safety Gloves' },
+                    ].map((gear) => {
+                      const active = schemaMissingPpe.includes(gear.id)
+                      return (
+                        <button
+                          key={gear.id}
+                          type="button"
+                          onClick={() =>
+                            setSchemaMissingPpe((prev) =>
+                              prev.includes(gear.id) ? prev.filter((item) => item !== gear.id) : [...prev, gear.id]
+                            )
+                          }
+                          className={`rounded-xl px-4 py-2 text-sm font-bold border-2 transition ${
+                            active
+                              ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
+                              : 'bg-white text-slate-800 border-slate-300 hover:border-amber-500'
+                          }`}
+                        >
+                          {active ? '✕ Missing: ' : '+ '}{gear.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Add Custom Field to PPE Schema */}
+                <div className="pt-3 border-t-2 border-amber-200 space-y-3">
+                  <p className="text-sm font-black text-slate-900">Add New Field to PPE Event Schema (Optional):</p>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Field Key</label>
+                      <input
+                        type="text"
+                        value={newFieldName}
+                        onChange={(e) => setNewFieldName(e.target.value)}
+                        placeholder="e.g. camera_id"
+                        className="w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Data Type</label>
+                      <select
+                        value={newFieldType}
+                        onChange={(e) => setNewFieldType(e.target.value)}
+                        className="w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="string">string</option>
+                        <option value="number">number</option>
+                        <option value="boolean">boolean</option>
+                        <option value="list[string]">list[string]</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
+                      <input
+                        type="text"
+                        value={newFieldDesc}
+                        onChange={(e) => setNewFieldDesc(e.target.value)}
+                        placeholder="e.g. CCTV camera source"
+                        className="w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Sample Value</label>
+                      <input
+                        type="text"
+                        value={newFieldDefault}
+                        onChange={(e) => setNewFieldDefault(e.target.value)}
+                        placeholder="e.g. CAM-04"
+                        className="w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanKey = newFieldName.trim().toLowerCase().replace(/\s+/g, '_')
+                        if (!cleanKey) return
+                        const parsedVal =
+                          newFieldType === 'number'
+                            ? Number(newFieldDefault || 1)
+                            : newFieldType === 'boolean'
+                            ? newFieldDefault.toLowerCase() !== 'false'
+                            : newFieldType === 'list[string]'
+                            ? (newFieldDefault || 'item_1').split(',').map((s) => s.trim()).filter(Boolean)
+                            : newFieldDefault || 'sample_value'
+
+                        setPpeSchemaFields((prev) => {
+                          const exists = prev.some((f) => f.field === cleanKey)
+                          const entry = {
+                            field: cleanKey,
+                            type: newFieldType,
+                            desc: newFieldDesc.trim() || `Custom schema field (${cleanKey})`,
+                            isCustom: true,
+                          }
+                          return exists ? prev.map((f) => (f.field === cleanKey ? entry : f)) : [...prev, entry]
+                        })
+
+                        const updatedCustom = { ...customSchemaFields, [cleanKey]: parsedVal }
+                        setCustomSchemaFields(updatedCustom)
+
+                        const nextEvt = {
+                          ...emittedPPEEvent,
+                          [cleanKey]: parsedVal,
+                          timestamp: new Date().toISOString(),
+                        }
+                        setEmittedPPEEvent(nextEvt)
+                        setNewFieldName('')
+                        setNewFieldDesc('')
+                        setNewFieldDefault('')
+                        setSchemaFeedbackMsg(`Added new schema field "${cleanKey}" (${newFieldType}) and updated live payload.`)
+                        setTimeout(() => setSchemaFeedbackMsg(''), 4000)
+                      }}
+                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 px-4 py-2.5 text-sm font-black border-2 border-slate-700 shadow transition"
+                    >
+                      + Add Schema Field
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const zoneObj = ACCIDENT_PRONE_ZONES.find((z) => z.zone_id === schemaZoneId) || ACCIDENT_PRONE_ZONES[0]
+                      const zoneCode = schemaZoneId.split('_')[1] || 'SITE'
+                      const mult = (zoneObj.risk_multiplier || '1.5x Multiplier').replace(' Multiplier', '')
+                      const createdEvent = {
+                        event_id: `EVT-${Math.floor(1000 + Math.random() * 9000)}-${zoneCode}`,
+                        timestamp: new Date().toISOString(),
+                        worker_id: schemaWorkerInput.trim() || 'Worker #1',
+                        zone_id: zoneObj.zone_id,
+                        zone_name: zoneObj.zone_name,
+                        spatial_multiplier: mult,
+                        missing_ppe: schemaMissingPpe.length > 0 ? schemaMissingPpe : ['none'],
+                        risk_level: schemaRiskLevel,
+                        safety_rule: schemaSafetyRule.trim() || zoneObj.safety_rule,
+                        ...customSchemaFields,
+                        status: 'STORED_IN_DATABASE',
+                      }
+                      setEmittedPPEEvent(createdEvent)
+                      setEmittedEventHistory((prev) => [createdEvent, ...prev].slice(0, 4))
+                      setConnectedAlerts((prev) => [
+                        {
+                          alert_id: `ALT-${Math.floor(1000 + Math.random() * 9000)}`,
+                          zone_id: zoneObj.zone_id,
+                          zone: zoneObj.zone_name,
+                          severity: schemaRiskLevel,
+                          violation: `${createdEvent.worker_id} missing ${(createdEvent.missing_ppe || []).join(', ')}.`,
+                          directive: `${createdEvent.safety_rule} — Immediate check required.`,
+                          safety_rule: createdEvent.safety_rule,
+                          status: schemaRiskLevel === 'CRITICAL' ? 'STOP_WORK' : 'ACTIVE',
+                        },
+                        ...prev,
+                      ])
+                      playZoneAlertSound(schemaRiskLevel)
+                      setSchemaFeedbackMsg(`Created & emitted PPE event ${createdEvent.event_id} and connected alert for ${createdEvent.worker_id}.`)
+                      setTimeout(() => setSchemaFeedbackMsg(''), 4000)
+                    }}
+                    className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 text-sm font-black border-2 border-emerald-700 shadow transition"
+                  >
+                    Create &amp; Emit PPE Event
+                  </button>
+                </div>
+              </div>
+
+              {/* Event Schema Properties Table & Live Output (HIGH VISIBILITY LIGHT THEME) */}
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                    PPEViolationEvent Schema Contract:
-                  </h4>
-                  <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 divide-y divide-slate-200 text-xs">
-                    {[
-                      { field: 'event_id', type: 'string', desc: 'Unique UUID / incident tracking identifier (e.g. EVT-8942-SCAF)' },
-                      { field: 'timestamp', type: 'ISO 8601 UTC', desc: 'Precise timestamp of detection capture' },
-                      { field: 'worker_id', type: 'string', desc: 'Worker badge or field tag associated with detection' },
-                      { field: 'zone_id', type: 'string', desc: 'Monitored sector identifier (e.g. ZONE_B_SCAFFOLD)' },
-                      { field: 'missing_ppe', type: 'list[string]', desc: 'Array of unequipped safety gear (helmet, vest, harness)' },
-                      { field: 'spatial_multiplier', type: 'float', desc: 'Zone-specific risk multiplier (1.3x to 1.8x)' },
-                      { field: 'safety_rule', type: 'string', desc: 'Referenced site safety rule (e.g. Mandatory Fall Protection)' },
-                      { field: 'risk_level', type: 'enum', desc: 'Assigned severity tier (CRITICAL, HIGH, MODERATE, LOW)' },
-                    ].map((row) => (
-                      <div key={row.field} className="p-3 flex items-start justify-between gap-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-black uppercase tracking-wider text-amber-800">
+                      PPEViolationEvent Schema Contract ({ppeSchemaFields.length} Fields)
+                    </h4>
+                  </div>
+                  <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 divide-y-2 divide-slate-200">
+                    {ppeSchemaFields.map((row) => (
+                      <div key={row.field} className="p-4 flex items-start justify-between gap-3">
                         <div>
-                          <span className="font-mono font-bold text-amber-800">{row.field}</span>
-                          <p className="text-[11px] text-slate-600 mt-0.5">{row.desc}</p>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-base font-black text-amber-800">{row.field}</span>
+                            {row.isCustom && (
+                              <span className="rounded-full bg-emerald-100 border border-emerald-400 px-2 py-0.5 text-xs font-black text-emerald-800">
+                                CUSTOM
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm text-slate-700 font-medium mt-1 leading-snug">{row.desc}</p>
                         </div>
-                        <span className="font-mono text-[10px] bg-slate-200 text-slate-800 px-2 py-0.5 rounded font-semibold">
+                        <span className="shrink-0 font-mono text-xs bg-amber-100 border border-amber-300 text-slate-900 px-2.5 py-1 rounded-lg font-bold">
                           {row.type}
                         </span>
                       </div>
@@ -2476,16 +2985,81 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                      Live Emitted Event Object (Stored in SQLite):
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-black uppercase tracking-wider text-emerald-800">
+                      Live Emitted Event Output (Active Payload)
                     </h4>
-                    <span className="text-[10px] font-mono text-slate-500 font-semibold">Table: safety_alerts &amp; audit_log</span>
+                    <span className="text-xs font-mono text-slate-700 font-bold bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-lg">
+                      ID: {emittedPPEEvent.event_id}
+                    </span>
                   </div>
-                  <div className="rounded-2xl border-2 border-slate-300 bg-slate-900 p-4 font-mono text-xs overflow-x-auto text-amber-300 max-h-[360px] shadow-inner">
-                    <pre>{JSON.stringify(emittedPPEEvent, null, 2)}</pre>
+
+                  {/* Easy-to-Read Summary Strip */}
+                  <div className="grid grid-cols-2 gap-3 rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-sm">
+                    <div>
+                      <span className="text-xs font-bold uppercase text-slate-500 block">Worker</span>
+                      <span className="font-black text-slate-900">{emittedPPEEvent.worker_id}</span>
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold uppercase text-slate-500 block">Risk Level</span>
+                      <span className={`inline-block mt-0.5 rounded-full px-3 py-0.5 text-xs font-black ${
+                        emittedPPEEvent.risk_level === 'CRITICAL'
+                          ? 'bg-rose-600 text-white'
+                          : emittedPPEEvent.risk_level === 'HIGH'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-emerald-600 text-white'
+                      }`}>
+                        {emittedPPEEvent.risk_level}
+                      </span>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-xs font-bold uppercase text-slate-500 block">Zone &amp; Multiplier</span>
+                      <span className="font-bold text-slate-900">
+                        {emittedPPEEvent.zone_name} ({emittedPPEEvent.spatial_multiplier})
+                      </span>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-xs font-bold uppercase text-slate-500 block">Missing PPE Detected</span>
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {(emittedPPEEvent.missing_ppe || []).map((item) => (
+                          <span key={item} className="rounded-lg bg-rose-100 border border-rose-300 px-2.5 py-0.5 text-xs font-black text-rose-800 uppercase">
+                            {item.replace(/_/g, ' ')}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   </div>
+
+                  {/* High-Contrast Daylight JSON Preview */}
+                  <div className="rounded-2xl border-2 border-emerald-500 bg-white p-5 font-mono text-sm sm:text-base leading-relaxed overflow-x-auto text-slate-900 max-h-[420px] shadow-sm">
+                    <pre className="whitespace-pre-wrap break-words font-semibold">{JSON.stringify(emittedPPEEvent, null, 2)}</pre>
+                  </div>
+
+                  {emittedEventHistory.length > 0 && (
+                    <div className="space-y-2">
+                      <h5 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                        Recently Emitted Events ({emittedEventHistory.length})
+                      </h5>
+                      <div className="space-y-2">
+                        {emittedEventHistory.map((histEvt) => (
+                          <button
+                            key={histEvt.event_id}
+                            type="button"
+                            onClick={() => setEmittedPPEEvent(histEvt)}
+                            className="w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-500 bg-slate-50 px-3.5 py-2.5 text-sm flex flex-wrap items-center justify-between gap-2 transition"
+                          >
+                            <span className="font-mono font-black text-amber-800">{histEvt.event_id}</span>
+                            <span className="font-bold text-slate-800">{histEvt.worker_id}</span>
+                            <span className="text-xs font-bold text-slate-600">{histEvt.zone_id}</span>
+                            <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-black text-slate-900">
+                              {histEvt.risk_level}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -2567,15 +3141,17 @@ export default function App() {
 
             {/* TOPIC 3: TRACK BEHAVIOR AND ACCIDENT-PRONE ZONES */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-6">
-              <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-4">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black text-sm border border-amber-600">
-                  3
-                </span>
-                <div>
-                  <h3 className="text-lg font-black text-slate-900">Track Behavior and Accident-Prone Zones</h3>
-                  <p className="text-xs text-slate-600">
-                    Spatial behavior tracking across 4 monitored sectors with calibrated risk multipliers.
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black text-sm border border-amber-600">
+                    3
+                  </span>
+                  <div>
+                    <h3 className="text-xl font-black text-slate-900">Track Behavior and Accident-Prone Zones</h3>
+                    <p className="text-sm text-slate-600">
+                      Spatial behavior tracking across 4 monitored sectors — click any zone card to inspect its danger alert &amp; sound.
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -2590,6 +3166,7 @@ export default function App() {
                     tracked_behavior: 'Ground riggers entering counterweight slewing boundary during active lifts.',
                     rule_code: 'Crane Radius Protocol',
                     status: 'WARNING',
+                    danger_level: 'HIGH',
                   },
                   {
                     zone_id: 'ZONE_B_SCAFFOLD',
@@ -2600,6 +3177,7 @@ export default function App() {
                     tracked_behavior: 'Workers reaching past guardrails without clipped safety harness or lanyards.',
                     rule_code: 'Elevation Fall Protocol',
                     status: 'CRITICAL_STOP_WORK',
+                    danger_level: 'CRITICAL',
                   },
                   {
                     zone_id: 'ZONE_C_TRENCH',
@@ -2609,7 +3187,8 @@ export default function App() {
                     hazard: 'Cave-in Collapse & Subsurface Moisture',
                     tracked_behavior: 'Excavation depth past 5 ft without certified lateral hydraulic shoring box.',
                     rule_code: 'Trench Shoring Protocol',
-                    status: 'NORMAL',
+                    status: 'WARNING',
+                    danger_level: 'HIGH',
                   },
                   {
                     zone_id: 'ZONE_D_SLAB',
@@ -2620,9 +3199,28 @@ export default function App() {
                     tracked_behavior: 'Exposed vertical rebar ends missing mushroom protective safety caps.',
                     rule_code: 'Rebar Safety Protocol',
                     status: 'NORMAL',
+                    danger_level: 'MODERATE',
                   },
                 ].map((zone) => (
-                  <article key={zone.zone_id} className="rounded-2xl border-2 border-slate-300 bg-white overflow-hidden shadow-md flex flex-col justify-between hover:border-amber-500 transition">
+                  <article
+                    key={zone.zone_id}
+                    onClick={() => triggerZoneDangerAlert(zone)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        triggerZoneDangerAlert(zone)
+                      }
+                    }}
+                    className={`cursor-pointer rounded-2xl border-2 bg-white overflow-hidden shadow-md flex flex-col justify-between transition hover:-translate-y-0.5 ${
+                      zone.danger_level === 'CRITICAL'
+                        ? 'border-rose-400 hover:border-rose-600'
+                        : zone.danger_level === 'HIGH'
+                        ? 'border-amber-400 hover:border-amber-600'
+                        : 'border-slate-300 hover:border-emerald-500'
+                    }`}
+                  >
                     <div>
                       {/* Real Construction Photo */}
                       <div className="relative h-36 w-full overflow-hidden bg-slate-900">
@@ -2631,19 +3229,23 @@ export default function App() {
                           alt={zone.zone_name}
                           className="h-full w-full object-cover"
                         />
-                        <span className="absolute bottom-2 right-2 rounded bg-white/95 text-amber-800 border border-slate-300 font-mono text-[10px] font-bold px-2 py-0.5 shadow">
+                        <span className="absolute bottom-2 right-2 rounded bg-white/95 text-amber-800 border border-slate-300 font-mono text-xs font-bold px-2 py-0.5 shadow">
                           {zone.multiplier}
                         </span>
-                        <span className={`absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider border ${
-                          zone.status === 'CRITICAL_STOP_WORK' ? 'bg-rose-600 text-white border-rose-700' : zone.status === 'WARNING' ? 'bg-amber-500 text-slate-950 border-amber-600' : 'bg-emerald-600 text-white border-emerald-700'
+                        <span className={`absolute top-2 left-2 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
+                          zone.danger_level === 'CRITICAL'
+                            ? 'bg-rose-600 text-white border-rose-700 animate-pulse'
+                            : zone.danger_level === 'HIGH'
+                            ? 'bg-amber-500 text-slate-950 border-amber-600'
+                            : 'bg-emerald-600 text-white border-emerald-700'
                         }`}>
                           {zone.status.replace(/_/g, ' ')}
                         </span>
                       </div>
 
                       <div className="p-4 space-y-2">
-                        <span className="font-mono text-[10px] text-slate-500 font-bold">{zone.rule_code}</span>
-                        <h4 className="font-bold text-sm text-slate-900">{zone.zone_name}</h4>
+                        <span className="font-mono text-xs text-slate-500 font-bold">{zone.rule_code}</span>
+                        <h4 className="font-bold text-base text-slate-900">{zone.zone_name}</h4>
                         <p className="text-xs text-slate-700"><b className="text-amber-700">Hazard:</b> {zone.hazard}</p>
                         <p className="text-xs text-slate-600 pt-1 leading-relaxed">
                           <b className="text-slate-900">Tracked Behavior:</b> {zone.tracked_behavior}
@@ -2651,9 +3253,15 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="p-3 bg-slate-50 border-t-2 border-slate-200 text-[11px] flex items-center justify-between">
-                      <span className="text-slate-600">Spatial Enforcement</span>
-                      <span className="font-bold text-emerald-700">Active Radar / CCTV</span>
+                    <div className="p-3 bg-slate-50 border-t-2 border-slate-200 text-xs flex items-center justify-between">
+                      <span className="text-slate-700 font-semibold flex items-center gap-1">
+                        <BellRing size={13} className="text-amber-600" /> Click for Alert Pop-Up
+                      </span>
+                      <span className={`font-black ${
+                        zone.danger_level === 'CRITICAL' ? 'text-rose-700' : zone.danger_level === 'HIGH' ? 'text-amber-700' : 'text-emerald-700'
+                      }`}>
+                        {zone.danger_level}
+                      </span>
                     </div>
                   </article>
                 ))}
@@ -2662,140 +3270,281 @@ export default function App() {
 
             {/* TOPIC 4: CONNECT VIOLATIONS TO ALERTS AND SAFETY ANALYTICS */}
             <section className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-6">
-              <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-4">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black text-sm border border-amber-600">
-                  4
-                </span>
-                <div>
-                  <h3 className="text-lg font-black text-slate-900">Connect Violations to Alerts and Safety Analytics</h3>
-                  <p className="text-xs text-slate-600">
-                    Violations create prioritized supervisor alerts and store audit records that feed live dashboard analytics.
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-black text-base border border-amber-600">
+                    4
+                  </span>
+                  <div>
+                    <h3 className="text-xl font-black text-slate-900">Connect Violations to Alerts and Safety Analytics</h3>
+                    <p className="text-sm text-slate-700 font-medium">
+                      Click any danger zone below to trigger its hazard alert sign, danger-specific sound, pop-up directive, and connected analytics.
+                    </p>
+                  </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setAlertSoundEnabled((prev) => !prev)}
+                  className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black border-2 shadow-sm transition ${
+                    alertSoundEnabled
+                      ? 'bg-amber-500 text-slate-950 border-amber-600 hover:bg-amber-400'
+                      : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  {alertSoundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                  {alertSoundEnabled ? 'Alert Sound: ON' : 'Alert Sound: MUTED'}
+                </button>
               </div>
 
               {/* Dataflow Banner with Construction Border */}
-              <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-bold text-slate-800">
+              <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3 text-sm font-bold text-slate-800">
                 <span className="flex items-center gap-1.5 text-rose-700">
-                  <span className="h-2 w-2 rounded-full bg-rose-600" /> 1. Violation Identified
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-600" /> 1. Violation Identified
                 </span>
                 <span className="text-slate-400">&rarr;</span>
                 <span className="flex items-center gap-1.5 text-amber-700">
-                  <span className="h-2 w-2 rounded-full bg-amber-600" /> 2. Assign Risk Level
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> 2. Assign Risk Level
                 </span>
                 <span className="text-slate-400">&rarr;</span>
                 <span className="flex items-center gap-1.5 text-purple-700">
-                  <span className="h-2 w-2 rounded-full bg-purple-600" /> 3. Generate Alert
+                  <span className="h-2.5 w-2.5 rounded-full bg-purple-600" /> 3. Alert Sign &amp; Sound
                 </span>
                 <span className="text-slate-400">&rarr;</span>
                 <span className="flex items-center gap-1.5 text-sky-700">
-                  <span className="h-2 w-2 rounded-full bg-sky-600" /> 4. Stored in Database
+                  <span className="h-2.5 w-2.5 rounded-full bg-sky-600" /> 4. Stored in Database
                 </span>
                 <span className="text-slate-400">&rarr;</span>
                 <span className="flex items-center gap-1.5 text-emerald-700">
-                  <span className="h-2 w-2 rounded-full bg-emerald-600" /> 5. Dashboard Safety Analytics
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> 5. Live Safety Analytics
                 </span>
+              </div>
+
+              {/* CLICKABLE ZONE DANGER TRIGGER CARDS (ALERT SIGNS + POP-UP + SOUND PER DANGER LEVEL) */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                    <Siren size={17} className="text-rose-600" />
+                    Click a Construction Zone to Trigger Alert Sign &amp; Danger Sound:
+                  </h4>
+                  {selectedZoneFilter !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedZoneFilter('ALL')}
+                      className="rounded-lg bg-slate-200 hover:bg-slate-300 px-3 py-1 text-xs font-bold text-slate-900"
+                    >
+                      Show All Zones
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    {
+                      zone_id: 'ZONE_B_SCAFFOLD',
+                      zone_name: 'Zone B — Perimeter Scaffolding (Level 7)',
+                      danger_level: 'CRITICAL',
+                      multiplier: '1.8x Multiplier',
+                      hazard: 'High-Elevation Fall & Unclipped Harness',
+                      signLabel: 'CRITICAL STOP-WORK',
+                      soundLabel: 'Emergency Siren',
+                    },
+                    {
+                      zone_id: 'ZONE_C_TRENCH',
+                      zone_name: 'Zone C — Ground Trench & Excavation',
+                      danger_level: 'HIGH',
+                      multiplier: '1.6x Multiplier',
+                      hazard: 'Cave-in Collapse & Unshored Slope',
+                      signLabel: 'HIGH RISK WARNING',
+                      soundLabel: 'Warning Beep',
+                    },
+                    {
+                      zone_id: 'ZONE_A_CRANE',
+                      zone_name: 'Zone A — Tower Crane Sector',
+                      danger_level: 'HIGH',
+                      multiplier: '1.5x Multiplier',
+                      hazard: 'Crane Swing Radius & Overhead Load',
+                      signLabel: 'HIGH RISK WARNING',
+                      soundLabel: 'Warning Beep',
+                    },
+                    {
+                      zone_id: 'ZONE_D_SLAB',
+                      zone_name: 'Zone D — Floor 6 Concrete Pour Slab',
+                      danger_level: 'MODERATE',
+                      multiplier: '1.3x Multiplier',
+                      hazard: 'Rebar End Caps & Alkaline Slurry',
+                      signLabel: 'MODERATE ADVISORY',
+                      soundLabel: 'Advisory Chime',
+                    },
+                  ].map((z) => {
+                    const isSelected = selectedZoneFilter === z.zone_id
+                    const isCrit = z.danger_level === 'CRITICAL'
+                    const isHigh = z.danger_level === 'HIGH'
+                    return (
+                      <button
+                        key={z.zone_id}
+                        type="button"
+                        onClick={() => triggerZoneDangerAlert(z)}
+                        className={`text-left rounded-2xl border-2 p-4 space-y-2.5 transition shadow-sm hover:shadow-md ${
+                          isCrit
+                            ? `bg-rose-50 border-rose-500 hover:bg-rose-100 ${isSelected ? 'ring-4 ring-rose-300' : ''}`
+                            : isHigh
+                            ? `bg-amber-50 border-amber-500 hover:bg-amber-100 ${isSelected ? 'ring-4 ring-amber-300' : ''}`
+                            : `bg-emerald-50 border-emerald-500 hover:bg-emerald-100 ${isSelected ? 'ring-4 ring-emerald-300' : ''}`
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black uppercase ${
+                            isCrit
+                              ? 'bg-rose-600 text-white animate-pulse'
+                              : isHigh
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-emerald-600 text-white'
+                          }`}>
+                            {isCrit ? <Siren size={13} /> : isHigh ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
+                            {z.signLabel}
+                          </span>
+                          <span className="font-mono text-xs font-black text-slate-800">{z.multiplier}</span>
+                        </div>
+                        <p className="text-sm font-black text-slate-900 leading-snug">{z.zone_name}</p>
+                        <p className="text-xs font-medium text-slate-700">{z.hazard}</p>
+                        <div className="pt-1 flex items-center justify-between text-xs font-bold">
+                          <span className="flex items-center gap-1 text-slate-800">
+                            <Volume2 size={13} /> {z.soundLabel}
+                          </span>
+                          <span className="underline text-slate-900">Trigger Alert &rarr;</span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
 
               {/* Connected Alerts List with Action Buttons */}
               <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                  Generated Safety Alerts Queue (Connected to SQLite):
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-black uppercase tracking-wider text-amber-800">
+                    Connected Safety Alerts Queue ({connectedAlerts.filter((a) => selectedZoneFilter === 'ALL' || a.zone_id === selectedZoneFilter).length} Shown):
+                  </h4>
+                  <span className="text-xs font-bold text-slate-600">
+                    {selectedZoneFilter === 'ALL' ? 'Showing all sectors' : `Filtered by ${selectedZoneFilter}`}
+                  </span>
+                </div>
 
                 <div className="space-y-3">
-                  {[
-                    {
-                      alert_id: 'ALT-8910',
-                      zone: 'Zone B — Perimeter Scaffolding (Level 7)',
-                      severity: 'CRITICAL',
-                      violation: 'Worker #3 observed without clipped safety harness near perimeter edge.',
-                      directive: 'IMMEDIATE STOP-WORK DIRECTIVE: Halt elevated activities. Inspect lanyard lock before re-entry.',
-                      safety_rule: 'Rule: Fall Arrest & Scaffolding Tie-off',
-                      status: 'STOP_WORK',
-                    },
-                    {
-                      alert_id: 'ALT-8904',
-                      zone: 'Zone A — Tower Crane Sector',
-                      severity: 'HIGH',
-                      violation: 'Riggers moving within machinery swing radius without high-vis vest.',
-                      directive: 'SAFETY INTERVENTION: Equip worker with high-visibility vest before entering slewing zone.',
-                      safety_rule: 'Rule: Crane Swing Radius Clearance',
-                      status: 'ACKNOWLEDGED',
-                    },
-                    {
-                      alert_id: 'ALT-8890',
-                      zone: 'Zone C — Ground Trench & Excavation',
-                      severity: 'MEDIUM',
-                      violation: 'Worker in excavation without certified puncture-resistant steel-toe boots.',
-                      directive: 'EQUIPMENT DIRECTIVE: Issue certified puncture-resistant safety boots.',
-                      safety_rule: 'Rule: Trench Excavation Safety Footwear',
-                      status: 'RESOLVED',
-                    },
-                  ].map((alert) => (
-                    <div
-                      key={alert.alert_id}
-                      className={`rounded-2xl border-2 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ${
-                        alert.severity === 'CRITICAL'
-                          ? 'border-rose-300 bg-rose-50/70'
-                          : alert.severity === 'HIGH'
-                          ? 'border-amber-300 bg-amber-50/70'
-                          : 'border-slate-200 bg-slate-50'
-                      }`}
-                    >
-                      <div className="space-y-1.5 max-w-2xl">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-xs text-amber-700">{alert.alert_id}</span>
-                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                            alert.severity === 'CRITICAL' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-slate-950'
-                          }`}>
-                            {alert.severity}
-                          </span>
-                          <span className="rounded-full bg-slate-200 border border-slate-300 px-2.5 py-0.5 text-[10px] font-bold text-slate-800">
-                            {alert.status.replace(/_/g, ' ')}
-                          </span>
-                          <span className="text-[11px] text-slate-600">{alert.zone}</span>
+                  {connectedAlerts
+                    .filter((alert) => selectedZoneFilter === 'ALL' || alert.zone_id === selectedZoneFilter)
+                    .map((alert) => (
+                      <div
+                        key={alert.alert_id}
+                        className={`rounded-2xl border-2 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ${
+                          alert.severity === 'CRITICAL'
+                            ? 'border-rose-400 border-l-8 border-l-rose-600 bg-rose-50/80'
+                            : alert.severity === 'HIGH'
+                            ? 'border-amber-400 border-l-8 border-l-amber-500 bg-amber-50/80'
+                            : 'border-emerald-300 border-l-8 border-l-emerald-500 bg-emerald-50/60'
+                        }`}
+                      >
+                        <div className="space-y-1.5 max-w-2xl">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-black text-sm text-amber-800">{alert.alert_id}</span>
+                            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-black uppercase ${
+                              alert.severity === 'CRITICAL'
+                                ? 'bg-rose-600 text-white'
+                                : alert.severity === 'HIGH'
+                                ? 'bg-amber-500 text-slate-950'
+                                : 'bg-emerald-600 text-white'
+                            }`}>
+                              {alert.severity === 'CRITICAL' ? <Siren size={12} /> : <AlertTriangle size={12} />}
+                              {alert.severity}
+                            </span>
+                            <span className="rounded-full bg-white border border-slate-300 px-3 py-0.5 text-xs font-bold text-slate-800">
+                              {alert.status.replace(/_/g, ' ')}
+                            </span>
+                            <span className="text-xs font-bold text-slate-700">{alert.zone}</span>
+                          </div>
+                          <p className="font-bold text-sm text-slate-900">{alert.violation}</p>
+                          <p className="text-xs sm:text-sm text-slate-700">{alert.directive}</p>
                         </div>
-                        <p className="font-bold text-xs text-slate-900">{alert.violation}</p>
-                        <p className="text-xs text-slate-600">{alert.directive}</p>
-                      </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1.5 rounded-xl border border-emerald-300">
-                          Feeds Dashboard Analytics
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {alert.status !== 'STOP_WORK' && alert.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleConnectedAlertAction(alert.alert_id, 'STOP_WORK')
+                                playZoneAlertSound('CRITICAL')
+                              }}
+                              className="rounded-xl bg-rose-600 hover:bg-rose-500 px-3 py-2 text-xs font-black text-white shadow-sm"
+                            >
+                              Stop Work
+                            </button>
+                          )}
+                          {alert.status !== 'ACKNOWLEDGED' && alert.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleConnectedAlertAction(alert.alert_id, 'ACKNOWLEDGED')}
+                              className="rounded-xl bg-amber-500 hover:bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 shadow-sm"
+                            >
+                              Acknowledge
+                            </button>
+                          )}
+                          {alert.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleConnectedAlertAction(alert.alert_id, 'RESOLVED')}
+                              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-black text-white shadow-sm"
+                            >
+                              Resolve Alert
+                            </button>
+                          )}
+                          {alert.status === 'RESOLVED' && (
+                            <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1.5 rounded-xl border border-emerald-300">
+                              Resolved &amp; Logged
+                            </span>
+                          )}
+                        </div>
                       </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Live Recalculated Safety Analytics Summary Fed by Connected Alerts */}
+              {(() => {
+                const totalEvents = 14 + connectedAlerts.length
+                const stopWorkCount = connectedAlerts.filter((a) => a.status === 'STOP_WORK').length
+                const unresolvedCount = connectedAlerts.filter((a) => a.status !== 'RESOLVED').length
+                const liveSafetyScore = Math.max(40, Math.min(98, 96 - stopWorkCount * 10 - unresolvedCount * 3))
+                return (
+                  <div className="grid gap-4 sm:grid-cols-4 pt-2">
+                    <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Total Violation Events</p>
+                      <p className="text-3xl font-black text-amber-700">{totalEvents}</p>
+                      <p className="text-xs text-slate-600 font-semibold">Connected to Queue</p>
                     </div>
-                  ))}
-                </div>
-              </div>
 
-              {/* Safety Analytics Summary Fed by Alerts */}
-              <div className="grid gap-4 sm:grid-cols-4 pt-2">
-                <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Total Violation Events</p>
-                  <p className="text-2xl font-black text-amber-700">18</p>
-                  <p className="text-[10px] text-slate-500">Logged in Database</p>
-                </div>
+                    <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Active Stop-Work Orders</p>
+                      <p className="text-3xl font-black text-rose-600">{stopWorkCount}</p>
+                      <p className="text-xs text-rose-700 font-bold">
+                        {stopWorkCount > 0 ? 'Stop-Work Active' : 'All Stop-Work Cleared'}
+                      </p>
+                    </div>
 
-                <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Active Stop-Work Orders</p>
-                  <p className="text-2xl font-black text-rose-600">1</p>
-                  <p className="text-[10px] text-rose-700 font-bold">Immediate Action</p>
-                </div>
+                    <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Jobsite Safety Score</p>
+                      <p className="text-3xl font-black text-emerald-700">{liveSafetyScore}/100</p>
+                      <p className="text-xs text-emerald-700 font-bold">Recalibrated Live</p>
+                    </div>
 
-                <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Jobsite Safety Score</p>
-                  <p className="text-2xl font-black text-emerald-700">84/100</p>
-                  <p className="text-[10px] text-emerald-700 font-bold">Recalibrated Live</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Incident-Free Streak</p>
-                  <p className="text-2xl font-black text-amber-700">42 Days</p>
-                  <p className="text-[10px] text-slate-500 font-medium">Site Alpha Baseline</p>
-                </div>
-              </div>
+                    <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-4 text-center space-y-1">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Unresolved Alerts</p>
+                      <p className="text-3xl font-black text-amber-700">{unresolvedCount}</p>
+                      <p className="text-xs text-slate-600 font-semibold">Pending Supervisor Action</p>
+                    </div>
+                  </div>
+                )
+              })()}
             </section>
           </div>
         )}
@@ -2980,7 +3729,7 @@ export default function App() {
                     </span>
                   </div>
                   <h1 className="mt-2 text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                    Construction Site Photo Audit &amp; Violation Ledger
+                    Compliance Agent
                   </h1>
                   <p className="mt-1 text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed">
                     Upload any construction site photo (or select from dataset) to audit missing safety gear, calculate compounding time of risk in the zone, and maintain persistent violation records with unique IDs.
@@ -3525,24 +4274,13 @@ export default function App() {
               </div>
             </div>
 
-            {/* STANDALONE COMPLIANCE AGENT EVALUATOR, CHECKLIST & SHA-256 AUDIT TRAIL */}
-            <ComplianceAgentStandalonePanel
-              checklist={m3Checklist}
-              auditTrail={m3AuditTrail}
-              onComplianceUpdated={({ auditTrail, violations, savedViolations }) => {
-                if (auditTrail && auditTrail.length > 0) setM3AuditTrail(auditTrail)
-                if (savedViolations && savedViolations.length > 0) {
-                  setM3ViolationRecords(prev => {
-                    const seen = new Set(savedViolations.map(v => v.violation_id))
-                    return [...savedViolations, ...prev.filter(v => !seen.has(v.violation_id))]
-                  })
-                  setM3ViolationSearchId(savedViolations[0].violation_id)
-                } else if (violations && violations.length > 0) {
-                  setM3ViolationRecords(prev => {
-                    const seen = new Set(violations.map(v => v.violation_id))
-                    return [...violations, ...prev.filter(v => !seen.has(v.violation_id))]
-                  })
-                }
+            {/* COMPLIANCE RESPONSE: LOG VIOLATION, ISSUE FORMAL NOTICE/WARNING, & CHECK SITE/LEGAL RULES */}
+            <ComplianceSimpleActions
+              m3InspectResult={m3InspectResult}
+              m3InspectZone={m3InspectZone}
+              onLogViolation={(newRecord) => {
+                setM3ViolationRecords((prev) => [newRecord, ...prev])
+                setM3ViolationSearchId(newRecord.violation_id)
               }}
             />
           </div>
@@ -3567,338 +4305,36 @@ export default function App() {
 
 
         {/* =========================================================================
-            TAB 5: WORKER PERSONAL PROFILE & REPORT SUBMISSION (LIGHT THEME)
+            SEPARATE USER PORTAL (NON-ADMIN USERS ONLY — REMOVED FROM ADMIN PORTAL)
             ========================================================================= */}
-        {user && (activeTab === 'profile' || !user.is_admin) && (
-          <div className="space-y-8 animate-fade-in">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-200 pb-5">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 border border-amber-300">
-                  <UserIcon size={13} /> Jobsite Personnel File
-                </span>
-                <h2 className="mt-2 text-2xl font-black text-slate-900">Worker Personal Profile &amp; Daily Reporting</h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Verified worker identification, medical parameters, shift timetable, assigned sector, and official report submission.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    setEditMobile(user?.mobile_no || '+91 98765 43210')
-                    setEditBloodGroup(user?.blood_group || 'O+')
-                    setEditShift(user?.shift || 'Morning Shift (07:00 AM - 03:30 PM)')
-                    setEditDesignation(user?.designation || user?.role || '')
-                    setEditingProfile((v) => !v)
-                  }}
-                  className="flex items-center gap-1.5 rounded-xl border-2 border-amber-500 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 transition shadow-sm"
-                >
-                  <Wrench size={14} /> {editingProfile ? 'Cancel Edit' : 'Edit My Profile'}
-                </button>
-                <button
-                  onClick={() => setShowAuthModal(true)}
-                  className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 transition shadow-sm"
-                >
-                  <Users size={14} /> Switch Account
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="flex items-center gap-1.5 rounded-xl border-2 border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition shadow-sm"
-                >
-                  <LogOut size={14} /> Sign Out
-                </button>
-              </div>
-            </div>
-
-            {profileSaveMsg && (
-              <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">
-                {profileSaveMsg}
-              </div>
-            )}
-
-            {editingProfile && (
-              <form onSubmit={handleSaveOwnProfile} className="rounded-2xl border-2 border-amber-400 bg-amber-50/40 p-5 grid gap-3 sm:grid-cols-4 text-xs">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Designation</label>
-                  <input
-                    type="text"
-                    value={editDesignation}
-                    onChange={(e) => setEditDesignation(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Mobile Number</label>
-                  <input
-                    type="text"
-                    value={editMobile}
-                    onChange={(e) => setEditMobile(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Blood Group</label>
-                  <select
-                    value={editBloodGroup}
-                    onChange={(e) => setEditBloodGroup(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
-                  >
-                    {['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'].map((bg) => (
-                      <option key={bg} value={bg}>{bg}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Shift</label>
-                  <select
-                    value={editShift}
-                    onChange={(e) => setEditShift(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
-                  >
-                    <option value="Morning Shift (07:00 AM - 03:30 PM)">Morning Shift (07:00 AM - 03:30 PM)</option>
-                    <option value="Afternoon Shift (03:30 PM - 11:30 PM)">Afternoon Shift (03:30 PM - 11:30 PM)</option>
-                    <option value="Night Shift (11:30 PM - 07:00 AM)">Night Shift (11:30 PM - 07:00 AM)</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-4 flex justify-end">
-                  <button type="submit" className="rounded-xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-600 px-5 py-2 font-black text-slate-950">
-                    Save Profile Changes
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* Profile Overview Card with Construction Border */}
-            <div className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-6">
-              <div className="flex flex-wrap items-center gap-5 border-b-2 border-slate-200 pb-6">
-                <div className="h-20 w-20 rounded-2xl bg-amber-500 border-2 border-amber-600 flex items-center justify-center text-slate-950 font-black text-3xl shadow">
-                  {user?.full_name?.charAt(0) || 'R'}
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center gap-3">
-                    <h3 className="text-2xl font-black text-slate-900">{user?.full_name || 'Rajeev Sharma'}</h3>
-                    <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-3 py-0.5 text-xs font-bold">
-                      Active Shift Verified
-                    </span>
-                  </div>
-                  <p className="text-sm font-bold text-amber-800">{user?.designation || user?.role || 'Senior Steel Rigger & Scaffolder'}</p>
-                  <p className="text-xs text-slate-600">{user?.email || 'worker.rajeev@hazardhawk.ai'}</p>
-                </div>
-              </div>
-
-              {/* Exact Fields Requested: Name, DOB, Age, Blood Group, Mobile, Designation, Shift, Timetable, Assigned Sector */}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <UserCheck size={14} className="text-amber-700" /> Worker's Full Name
-                  </p>
-                  <p className="text-base font-bold text-slate-900">{user?.full_name || 'Rajeev Sharma'}</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <Calendar size={14} className="text-amber-700" /> Date of Birth (DOB)
-                  </p>
-                  <p className="text-base font-bold text-slate-900">{user?.dob || '1994-08-15'}</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <Clock size={14} className="text-amber-700" /> Age
-                  </p>
-                  <p className="text-base font-bold text-slate-900">{user?.age || 30} Years Old</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <Droplet size={14} className="text-rose-600" /> Blood Group (Emergency Response)
-                  </p>
-                  <p className="text-base font-black text-rose-700">{user?.blood_group || 'O+ (Positive)'}</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <Phone size={14} className="text-amber-700" /> Mobile Number
-                  </p>
-                  <p className="text-base font-bold text-slate-900">{user?.mobile_no || '+91 98765 43210'}</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <Briefcase size={14} className="text-amber-700" /> Job Designation
-                  </p>
-                  <p className="text-base font-bold text-slate-900">{user?.designation || user?.role || 'Steel Rigger & Scaffolder'}</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1 sm:col-span-2 lg:col-span-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <Clock size={14} className="text-amber-700" /> Assigned Shift
-                  </p>
-                  <p className="text-base font-bold text-slate-900">{user?.shift || 'Morning Shift (07:00 AM – 03:30 PM)'}</p>
-                </div>
-
-                <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-1 sm:col-span-2 lg:col-span-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <MapPin size={14} className="text-amber-700" /> Assigned Sector / Work Zone
-                  </p>
-                  <p className="text-base font-bold text-amber-800">{user?.assigned_sector || 'Zone B — Perimeter Scaffolding (Level 7)'}</p>
-                </div>
-              </div>
-
-              {/* Timetable (Daily Schedule Timeline) */}
-              <div className="space-y-3 pt-2">
-                <h4 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                  <Clock size={18} className="text-amber-600" /> Daily Shift Timetable &amp; Schedule
-                </h4>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {[
-                    { time: '07:00 AM – 07:30 AM', task: 'Toolbox Briefing', desc: 'Safety talk & biometric PPE verification' },
-                    { time: '07:30 AM – 10:00 AM', task: 'Platform Inspection', desc: 'Check scaffolding locks and anchor clips' },
-                    { time: '10:00 AM – 10:15 AM', task: 'Hydration Break', desc: 'Gear re-inspection & rest' },
-                    { time: '10:15 AM – 12:30 PM', task: 'Perimeter Rigging', desc: 'Steel beam alignment & safety line latch' },
-                    { time: '12:30 PM – 01:15 PM', task: 'Lunch Break', desc: 'On-site meal & rest period' },
-                    { time: '01:15 PM – 03:30 PM', task: 'Tie-Off & Debrief', desc: 'Toe-board fasten & daily report submission' },
-                  ].map((sched, idx) => (
-                    <div key={idx} className="rounded-xl border-2 border-slate-200 bg-slate-50 p-3.5 space-y-1">
-                      <span className="font-mono text-xs font-bold text-amber-800">{sched.time}</span>
-                      <h5 className="font-bold text-sm text-slate-900">{sched.task}</h5>
-                      <p className="text-xs text-slate-600">{sched.desc}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Submitting Report Section (Light Theme with Construction Borders) */}
-            <div className="grid gap-6 lg:grid-cols-2">
-              {/* Report Submission Form */}
-              <div className="rounded-3xl border-2 border-slate-300 border-t-4 border-t-amber-500 bg-white p-6 sm:p-8 shadow-md space-y-4">
-                <h3 className="font-black text-lg text-slate-900 flex items-center gap-2">
-                  <FileText size={20} className="text-amber-600" /> Submit Daily Safety / Hazard Report
-                </h3>
-                <p className="text-xs text-slate-600">
-                  Submit your shift completion safety log, equipment wear report, or observed site hazard to the site supervisor.
-                </p>
-
-                <form onSubmit={handleSubmitProfileReport} className="space-y-4 text-xs pt-1">
-                  <div>
-                    <label className="font-bold text-slate-800 block mb-1">Report Subject / Type</label>
-                    <select
-                      value={profileReportType}
-                      onChange={(e) => setProfileReportType(e.target.value)}
-                      className="w-full rounded-xl border-2 border-slate-300 bg-slate-50 p-2.5 font-semibold text-slate-800 focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="Daily Shift Safety Clearance">Daily Shift Safety Clearance</option>
-                      <option value="Hazard Observation">Hazard Observation / Unsafe Condition</option>
-                      <option value="Defective Equipment Replacement">Defective Equipment / Harness Replacement</option>
-                      <option value="Near-Miss Alert">Near-Miss Alert</option>
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-bold text-slate-800 block mb-1">Work Sector</label>
-                      <select
-                        value={profileReportSector}
-                        onChange={(e) => setProfileReportSector(e.target.value)}
-                        className="w-full rounded-xl border-2 border-slate-300 bg-slate-50 p-2.5 font-semibold text-slate-800 focus:outline-none focus:border-amber-500"
-                      >
-                        {ACCIDENT_PRONE_ZONES.map((z) => (
-                          <option key={z.zone_id} value={z.zone_name}>{z.zone_name}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="font-bold text-slate-800 block mb-1">Urgency / Severity</label>
-                      <select
-                        value={profileReportSeverity}
-                        onChange={(e) => setProfileReportSeverity(e.target.value)}
-                        className="w-full rounded-xl border-2 border-slate-300 bg-slate-50 p-2.5 font-semibold text-slate-800 focus:outline-none focus:border-amber-500"
-                      >
-                        <option value="LOW">Low (Routine Log)</option>
-                        <option value="MEDIUM">Medium (Needs Attention)</option>
-                        <option value="HIGH">High (Immediate Action)</option>
-                        <option value="CRITICAL">Critical (Stop-Work)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-slate-800 block mb-1">Detailed Report Notes / Observations</label>
-                    <textarea
-                      rows={4}
-                      required
-                      placeholder="Enter detailed safety notes, verified PPE condition, or hazard description..."
-                      value={profileReportNotes}
-                      onChange={(e) => setProfileReportNotes(e.target.value)}
-                      className="w-full rounded-xl border-2 border-slate-300 bg-slate-50 p-3 text-slate-900 focus:outline-none focus:border-amber-500 leading-relaxed"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={isSubmittingProfileReport}
-                    className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-600 px-4 py-3 font-black text-slate-950 transition flex items-center justify-center gap-2 shadow"
-                  >
-                    {isSubmittingProfileReport ? (
-                      <>
-                        <RefreshCw size={14} className="animate-spin" /> Submitting Report...
-                      </>
-                    ) : (
-                      <>
-                        <Send size={14} /> Submit Report to Site Supervisor
-                      </>
-                    )}
-                  </button>
-
-                  {workerReportSuccessMsg && (
-                    <div className="rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-800 p-3 text-center font-bold">
-                      {workerReportSuccessMsg}
-                    </div>
-                  )}
-                </form>
-              </div>
-
-              {/* Submitted Reports Ledger */}
-              <div className="rounded-3xl border-2 border-slate-300 bg-white p-6 sm:p-8 shadow-md space-y-4 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-black text-lg text-slate-900 flex items-center gap-2">
-                    <History size={20} className="text-amber-600" /> My Submitted Safety Reports
-                  </h3>
-                  <p className="text-xs text-slate-600">
-                    Log of reports filed by {user?.full_name || 'Rajeev Sharma'} with supervisor verification status.
-                  </p>
-
-                  <div className="space-y-3 pt-3 max-h-[380px] overflow-y-auto pr-1">
-                    {submittedReports.map((rep) => (
-                      <div key={rep.id} className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-bold text-amber-800">REP-#{rep.id}</span>
-                          <span className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300">
-                            {rep.status}
-                          </span>
-                        </div>
-
-                        <h5 className="font-bold text-sm text-slate-900">{rep.report_type}</h5>
-                        <p className="text-xs text-slate-600 leading-relaxed">{rep.notes}</p>
-
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
-                          <span>{rep.sector}</span>
-                          <span>{rep.created_at}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200 text-[11px] text-slate-600 font-medium">
-                  Safety reports are archived into the permanent SQLite site audit ledger for site safety verification.
-                </div>
-              </div>
-            </div>
-          </div>
+        {user && !user.is_admin && (
+          <WorkerPortalDashboard
+            user={user}
+            submittedReports={submittedReports}
+            profileReportType={profileReportType}
+            setProfileReportType={setProfileReportType}
+            profileReportSeverity={profileReportSeverity}
+            setProfileReportSeverity={setProfileReportSeverity}
+            profileReportNotes={profileReportNotes}
+            setProfileReportNotes={setProfileReportNotes}
+            isSubmittingProfileReport={isSubmittingProfileReport}
+            workerReportSuccessMsg={workerReportSuccessMsg}
+            handleSubmitProfileReport={handleSubmitProfileReport}
+            editingProfile={editingProfile}
+            setEditingProfile={setEditingProfile}
+            editDesignation={editDesignation}
+            setEditDesignation={setEditDesignation}
+            editMobile={editMobile}
+            setEditMobile={setEditMobile}
+            editBloodGroup={editBloodGroup}
+            setEditBloodGroup={setEditBloodGroup}
+            editShift={editShift}
+            setEditShift={setEditShift}
+            handleSaveOwnProfile={handleSaveOwnProfile}
+            profileSaveMsg={profileSaveMsg}
+            onSwitchAccount={() => openUserLogin('login')}
+            onLogout={handleLogout}
+          />
         )}
       </main>
 
@@ -3952,17 +4388,6 @@ export default function App() {
                     <li>
                       <button
                         onClick={() => {
-                          setActiveTab('overview')
-                          window.scrollTo({ top: 0, behavior: 'smooth' })
-                        }}
-                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
-                      >
-                        Operations Dashboard
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        onClick={() => {
                           setActiveTab('hazard_inspection')
                           window.scrollTo({ top: 0, behavior: 'smooth' })
                         }}
@@ -3995,22 +4420,45 @@ export default function App() {
                     </li>
                   </>
                 )}
-                <li>
-                  <button
-                    onClick={() => {
-                      if (user) {
+                {user && !user.is_admin && (
+                  <li>
+                    <button
+                      onClick={() => {
                         setActiveTab('profile')
-                      } else {
-                        setAuthMode('login')
-                        setShowAuthModal(true)
-                      }
-                      window.scrollTo({ top: 0, behavior: 'smooth' })
-                    }}
-                    className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
-                  >
-                    {user ? 'My Profile & Reports' : 'Jobsite JWT Login'}
-                  </button>
-                </li>
+                        window.scrollTo({ top: 0, behavior: 'smooth' })
+                      }}
+                      className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                    >
+                      User Dashboard
+                    </button>
+                  </li>
+                )}
+                {!user && (
+                  <>
+                    <li>
+                      <button
+                        onClick={() => {
+                          openAdminLogin()
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        Admin Login
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        onClick={() => {
+                          openUserLogin('login')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                        className="text-slate-600 hover:text-amber-600 hover:underline font-semibold transition"
+                      >
+                        User Login
+                      </button>
+                    </li>
+                  </>
+                )}
               </ul>
             </div>
 
@@ -4092,8 +4540,21 @@ export default function App() {
             {/* Header with Switch */}
             <div className="flex items-center justify-between border-b-2 border-slate-200 pb-3">
               <div>
-                <h3 className="text-xl font-black text-slate-900">Jobsite Authentication</h3>
-                <p className="text-xs text-slate-600">Sign in or create a worker account</p>
+                <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase mb-1 ${
+                  authPortalType === 'admin'
+                    ? 'bg-slate-900 text-amber-400'
+                    : 'bg-amber-500 text-slate-950'
+                }`}>
+                  {authPortalType === 'admin' ? 'ADMIN PORTAL' : 'USER PORTAL'}
+                </span>
+                <h3 className="text-xl font-black text-slate-900">
+                  {authPortalType === 'admin' ? 'Administrator Login' : 'User Authentication'}
+                </h3>
+                <p className="text-xs text-slate-600">
+                  {authPortalType === 'admin'
+                    ? 'Sign in to access Admin Dashboard & AI Agents'
+                    : 'Sign in or create a user account'}
+                </p>
               </div>
               <button
                 onClick={() => setShowAuthModal(false)}
@@ -4103,27 +4564,29 @@ export default function App() {
               </button>
             </div>
 
-            {/* Toggle Switch */}
-            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 border border-slate-300 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setAuthMode('login')}
-                className={`rounded-lg py-2 transition ${
-                  authMode === 'login' ? 'bg-amber-500 text-slate-950 font-black shadow border border-amber-600' : 'text-slate-600'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMode('register')}
-                className={`rounded-lg py-2 transition ${
-                  authMode === 'register' ? 'bg-amber-500 text-slate-950 font-black shadow border border-amber-600' : 'text-slate-600'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
+            {/* Toggle Switch (Only for User Portal; Admin Portal is Sign In only) */}
+            {authPortalType === 'user' && (
+              <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 border border-slate-300 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('login')}
+                  className={`rounded-lg py-2 transition ${
+                    authMode === 'login' ? 'bg-amber-500 text-slate-950 font-black shadow border border-amber-600' : 'text-slate-600'
+                  }`}
+                >
+                  User Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('register')}
+                  className={`rounded-lg py-2 transition ${
+                    authMode === 'register' ? 'bg-amber-500 text-slate-950 font-black shadow border border-amber-600' : 'text-slate-600'
+                  }`}
+                >
+                  Create User Account
+                </button>
+              </div>
+            )}
 
             {authError && (
               <div className="rounded-xl bg-rose-100 border border-rose-300 p-3 text-xs text-rose-800">
@@ -4170,34 +4633,36 @@ export default function App() {
                   Sign In to Jobsite Portal
                 </button>
 
-                {/* Quick 1-Click Credentials Helper */}
+                {/* Quick 1-Click Credentials Helper (Scoped to Selected Auth Portal) */}
                 <div className="pt-2 border-t-2 border-slate-200 space-y-2">
-                  <p className="text-[11px] font-bold text-slate-600">1-Click Test Accounts:</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginEmail('worker.rajeev@hazardhawk.ai')
-                        setLoginPassword('Worker@123')
-                      }}
-                      className="rounded-lg border-2 border-slate-300 bg-slate-50 p-2 text-left hover:border-amber-500 transition"
-                    >
-                      <p className="font-bold text-slate-900">Worker Rajeev</p>
-                      <p className="text-[10px] text-slate-500">Scaffolder</p>
-                    </button>
-
+                  <p className="text-[11px] font-bold text-slate-600">
+                    {authPortalType === 'admin' ? 'Admin Test Account:' : 'User Test Account:'}
+                  </p>
+                  {authPortalType === 'admin' ? (
                     <button
                       type="button"
                       onClick={() => {
                         setLoginEmail('admin@hazardhawk.ai')
                         setLoginPassword('Admin@123')
                       }}
-                      className="rounded-lg border-2 border-slate-300 bg-slate-50 p-2 text-left hover:border-amber-500 transition"
+                      className="w-full rounded-lg border-2 border-slate-300 bg-slate-50 p-2.5 text-left hover:border-amber-500 transition"
                     >
                       <p className="font-bold text-slate-900">Admin (Disha)</p>
-                      <p className="text-[10px] text-slate-500">Full Project Admin</p>
+                      <p className="text-[10px] text-slate-500">admin@hazardhawk.ai · Administrator Portal</p>
                     </button>
-                  </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginEmail('worker.rajeev@hazardhawk.ai')
+                        setLoginPassword('Worker@123')
+                      }}
+                      className="w-full rounded-lg border-2 border-slate-300 bg-slate-50 p-2.5 text-left hover:border-amber-500 transition"
+                    >
+                      <p className="font-bold text-slate-900">Worker Rajeev</p>
+                      <p className="text-[10px] text-slate-500">worker.rajeev@hazardhawk.ai · User Dashboard</p>
+                    </button>
+                  )}
                 </div>
               </form>
             )}
@@ -4410,6 +4875,124 @@ export default function App() {
             >
               Close Record
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          ZONE DANGER ALERT SIGN & SOUND POP-UP MODAL
+          ========================================================================= */}
+      {activeZoneAlertPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+          <div className={`w-full max-w-lg rounded-3xl border-4 bg-white overflow-hidden shadow-2xl animate-scale-in ${
+            activeZoneAlertPopup.danger_level === 'CRITICAL'
+              ? 'border-rose-600'
+              : activeZoneAlertPopup.danger_level === 'HIGH'
+              ? 'border-amber-500'
+              : 'border-emerald-500'
+          }`}>
+            {/* Danger Stripe Crown */}
+            <div className={`h-3 w-full ${
+              activeZoneAlertPopup.danger_level === 'CRITICAL'
+                ? 'hazard-stripe-alert'
+                : activeZoneAlertPopup.danger_level === 'HIGH'
+                ? 'hazard-stripe-bar'
+                : 'bg-emerald-500'
+            }`} />
+
+            <div className="p-6 sm:p-7 space-y-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-md ${
+                    activeZoneAlertPopup.danger_level === 'CRITICAL'
+                      ? 'bg-rose-600 text-white animate-pulse'
+                      : activeZoneAlertPopup.danger_level === 'HIGH'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-emerald-600 text-white'
+                  }`}>
+                    {activeZoneAlertPopup.danger_level === 'CRITICAL' ? (
+                      <Siren size={30} />
+                    ) : activeZoneAlertPopup.danger_level === 'HIGH' ? (
+                      <AlertTriangle size={30} />
+                    ) : (
+                      <CheckCircle2 size={30} />
+                    )}
+                  </span>
+                  <div>
+                    <span className={`inline-block rounded-full px-3 py-0.5 text-xs font-black uppercase ${
+                      activeZoneAlertPopup.danger_level === 'CRITICAL'
+                        ? 'bg-rose-600 text-white'
+                        : activeZoneAlertPopup.danger_level === 'HIGH'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-emerald-600 text-white'
+                    }`}>
+                      {activeZoneAlertPopup.danger_level} DANGER ZONE ALERT
+                    </span>
+                    <h4 className="mt-1 text-xl font-black text-slate-900">
+                      {activeZoneAlertPopup.zone_name}
+                    </h4>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveZoneAlertPopup(null)}
+                  className="h-9 w-9 rounded-full bg-slate-100 text-slate-700 hover:text-slate-950 flex items-center justify-center font-black border border-slate-300"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className={`rounded-2xl border-2 p-4 space-y-2 ${
+                activeZoneAlertPopup.danger_level === 'CRITICAL'
+                  ? 'border-rose-300 bg-rose-50'
+                  : activeZoneAlertPopup.danger_level === 'HIGH'
+                  ? 'border-amber-300 bg-amber-50'
+                  : 'border-emerald-300 bg-emerald-50'
+              }`}>
+                <p className="text-sm font-black text-slate-900">
+                  Primary Hazard: {activeZoneAlertPopup.hazard} ({activeZoneAlertPopup.multiplier})
+                </p>
+                <p className="text-sm font-semibold text-slate-800 leading-relaxed">
+                  {activeZoneAlertPopup.directive}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700">
+                <span className="flex items-center gap-1.5">
+                  <Volume2 size={15} className="text-amber-700" />
+                  Audio Tone: {activeZoneAlertPopup.sound_profile}
+                </span>
+                <span className="font-mono text-slate-500">{activeZoneAlertPopup.triggered_at}</span>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => playZoneAlertSound(activeZoneAlertPopup.danger_level)}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 border-2 border-amber-600 px-4 py-2.5 text-sm font-black text-slate-950 transition"
+                >
+                  <Volume2 size={15} /> Replay Sound
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    emitAlertFromPopup(activeZoneAlertPopup)
+                    setActiveZoneAlertPopup(null)
+                  }}
+                  className="flex-1 rounded-xl bg-rose-600 hover:bg-rose-500 border-2 border-rose-700 px-4 py-2.5 text-sm font-black text-white transition"
+                >
+                  Log Alert to Queue &amp; Analytics
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveZoneAlertPopup(null)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-sm font-bold text-white transition"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

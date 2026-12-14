@@ -180,14 +180,14 @@ export default function AdminDashboard({ token, currentUser, onNavigateTab }) {
           <div>
             <div className="flex items-center gap-2">
               <span className="rounded-full bg-amber-500 px-3 py-0.5 text-xs font-black text-slate-950 uppercase tracking-wider">
-                ADMIN COMMAND CENTER
+                ADMINISTRATOR PORTAL
               </span>
               <span className="rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 px-3 py-0.5 text-xs font-bold">
-                Full Project Access · JWT Verified
+                JWT Verified
               </span>
             </div>
             <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">
-              Whole-Project Administration &amp; Site Governance
+              Administrator Portal
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-300">
               Signed in as <b className="text-amber-400">{currentUser?.full_name}</b> ({currentUser?.role}). Manage all site personnel, review worker reports, and oversee every safety, compliance, insurance, and reporting module.
@@ -208,7 +208,6 @@ export default function AdminDashboard({ token, currentUser, onNavigateTab }) {
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700">
           <span className="text-xs font-bold text-slate-400 mr-1">Jump to Module:</span>
           {[
-            { id: 'overview', label: 'Operations', icon: Activity },
             { id: 'hazard_inspection', label: 'Vision & PPE', icon: Camera },
             { id: 'site_agents', label: 'Safety Agent', icon: Bot },
             { id: 'compliance', label: 'Compliance Agent', icon: ShieldCheck },

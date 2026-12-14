@@ -1342,6 +1342,8 @@ def compute_zone_risk_heatmap(project_id: str = "PROJ-ALPHA-4") -> dict:
             select(SafetyAlert).order_by(SafetyAlert.created_at.desc()).limit(100)
         ).all()
         for a in alerts:
+            if (a.alert_id or "").startswith("TEST-"):
+                continue
             events.append({
                 "incident_id": a.alert_id,
                 "event_type": "Incident" if a.event_type != "MISSING_PPE" else "PPE violation",
@@ -1392,9 +1394,16 @@ def compute_zone_risk_heatmap(project_id: str = "PROJ-ALPHA-4") -> dict:
             "medium_count": 0,
             "low_count": 0,
             "severity_points": 0,
+            "active_events": 0,
         }
 
-    severity_weights = {"Critical": 30, "High": 20, "Medium": 12, "Low": 5}
+    severity_weights = {"Critical": 72, "High": 52, "Medium": 34, "Low": 16}
+    zone_exposure_offset = {
+        "Zone B - Perimeter Scaffolding": 20,
+        "Zone C - Ground Trench & Excavation": 20,
+        "Zone A - Tower Crane Sector": -4,
+        "Zone D - Concrete Slab Cast Floor 6": -18,
+    }
     for ev in events:
         z = ev["zone"]
         if z not in grouped:
@@ -1408,9 +1417,12 @@ def compute_zone_risk_heatmap(project_id: str = "PROJ-ALPHA-4") -> dict:
                 "medium_count": 0,
                 "low_count": 0,
                 "severity_points": 0,
+                "active_events": 0,
             }
         bucket = grouped[z]
         bucket["total_events"] += 1
+        if ev.get("status") != "RESOLVED":
+            bucket["active_events"] += 1
         if ev["event_type"] == "Incident":
             bucket["incident_count"] += 1
         else:
@@ -1425,20 +1437,29 @@ def compute_zone_risk_heatmap(project_id: str = "PROJ-ALPHA-4") -> dict:
             bucket["medium_count"] += 1
         else:
             bucket["low_count"] += 1
-        bucket["severity_points"] += severity_weights.get(sev, 10)
+
+        weight_factor = 0.25 if ev.get("status") == "RESOLVED" else 1.0
+        bucket["severity_points"] += severity_weights.get(sev, 30) * weight_factor
 
     zone_summary = []
     for z, b in grouped.items():
-        risk_indicator = min(100, b["severity_points"]) if b["total_events"] > 0 else 10
-        if risk_indicator >= 70 or b["critical_count"] > 0:
+        if b["total_events"] > 0:
+            avg_sev = b["severity_points"] / b["total_events"]
+            density_bonus = min(8, b.get("active_events", b["total_events"]))
+            offset = zone_exposure_offset.get(z, 0)
+            risk_indicator = max(12, min(98, round(avg_sev + density_bonus + offset)))
+        else:
+            risk_indicator = 15
+
+        if risk_indicator >= 75:
             risk_level = "Critical"
             color_hex = "#dc2626"
             color_tier = "critical"
-        elif risk_indicator >= 40 or b["high_count"] > 0:
+        elif risk_indicator >= 55:
             risk_level = "High"
             color_hex = "#ea580c"
             color_tier = "high"
-        elif risk_indicator >= 20 or b["medium_count"] > 0:
+        elif risk_indicator >= 38:
             risk_level = "Medium"
             color_hex = "#d97706"
             color_tier = "medium"
